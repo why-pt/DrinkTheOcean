@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+node_modules/
+.venv/
+__pycache__/
+dist/
+coverage/
+*.log
+.idea/
+.DS_Store
+Thumbs.db
+.godot/

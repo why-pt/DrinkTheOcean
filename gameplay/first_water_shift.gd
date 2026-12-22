@@ -63,4 +63,6 @@ func guide(s: Session, slot: int, at: Vector2, facing: Vector2, wet: bool, sell:
 	if not edge.is_finite():
 		return {"stage": "water", "title": title, "line": "Западный спуск: дождитесь воды"}
 	var at_edge:=wet or (compass and bool(s.trade_intake_probe(at,slot).ok))
+	if not at_edge and not Balance.TradeBase.in_start_base(at) and not Shore.on_approach(at):
+		return {"stage":"water","title":title,"line":"Подойдите к воде на любом берегу · 0: компас"}
 	return _card("water", title, "К воде по западному спуску", "1–5: возьмите сосуд у воды" if compass else "E: зачерпнуть из океана", at, edge, facing, at_edge)

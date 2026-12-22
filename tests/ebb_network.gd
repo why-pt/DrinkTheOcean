@@ -114,13 +114,19 @@ func _run()->void:
 	ck(h.tank_units>0 and h.ocean_used_ml==net_ml and absf(ebb-h.trade_sea_surface_y())<1e-8,"pouring leaves the level and exact count unchanged")
 	g.close("")
 	ck(await wait_for(func():return h.positions.size()==1),"guest leaves cleanly")
-	# Preserve the original F recovery location and audited accounting near exhaustion.
-	h.tank_units=0;h.cargo=[0,750]
+	# Return stranded guest cargo only at an actual wet shore, not the
+	# decommissioned Classic station. The 750 mL must fit that guest's vessel.
+	h.tank_units=0;h.cargo=[0,750];h.buckets[1]=true;h.trade_tool_tiers[1]=1
 	h.ocean_used_km3=O.TOTAL_KM3;h.ocean_used_ml=0
 	h._sync_trade_ocean_preview()
 	h.positions[1]=S.DRINK_AT
 	var near_zero:=h.trade_sea_surface_y()
-	ck(h.trade_can_recover_guest_water(),"near-exhausted old F remains available")
+	ck(h.trade_can_recover_guest_water(),"near-exhausted emergency return remains available")
+	h.interact_local(true)
+	ck(h.cargo[1]==750 and h.ocean_used_ml==0,"F cannot return water onto the dry legacy station")
+	var a:Vector2=Map.DRY_RIM[35];var b:Vector2=Map.DRY_RIM[36];var e:Vector2=(b-a).normalized()
+	h.positions[1]=(a+b)*.5+Vector2(e.y,-e.x)*(-near_zero/Map.SHORE_SLOPE)
+	ck(h.trade_intake_probe(h.positions[1],0).ok,"F recovery at a remote actual wet bank")
 	h.interact_local(true)
 	ck(h.cargo[1]==0 and h.ocean_used_km3==O.TOTAL_KM3-1 and h.ocean_used_ml==O.ML_PER_KM3-750,"F returns the exact 750mL to canonical reserve")
 	ck(absf(h.trade_sea_surface_y()-near_zero)<1e-8,"F cannot undo permanent first-stage retreat")

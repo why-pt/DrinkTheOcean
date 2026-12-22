@@ -1,8 +1,8 @@
 {
   "graphify_version": "0.9.132",
   "gd_parser_version": "0.10.0",
-  "project_version": "0.2.0-preview.11",
-  "gd_files": 283,
+  "project_version": "0.2.0-preview.12",
+  "gd_files": 286,
   "gd_files_with_parse_errors": [
     {
       "file": "economy/buyer_arrival_rules.gd",
@@ -143,20 +143,20 @@
     {
       "file": "gameplay/compass_targets.gd",
       "lines": [
-        59,
-        59,
-        61,
-        65,
-        65,
-        65,
-        69,
-        71,
-        78,
-        84,
-        97,
-        101,
-        108,
-        126
+        60,
+        60,
+        62,
+        66,
+        66,
+        66,
+        70,
+        72,
+        79,
+        85,
+        98,
+        102,
+        109,
+        137
       ]
     },
     {
@@ -531,6 +531,13 @@
       ]
     },
     {
+      "file": "tests/coast_intake_all_zones.gd",
+      "lines": [
+        26,
+        26
+      ]
+    },
+    {
       "file": "tests/ebb_network.gd",
       "lines": [
         19
@@ -694,15 +701,15 @@
   ],
   "resource_files": 28,
   "native_code_files": 5,
-  "nodes": 2917,
-  "edges": 7469,
-  "module_nodes": 340,
-  "module_edges": 878,
-  "communities": 154,
-  "unresolved_member_call_occurrences": 9896,
+  "nodes": 2950,
+  "edges": 7566,
+  "module_nodes": 343,
+  "module_edges": 885,
+  "communities": 173,
+  "unresolved_member_call_occurrences": 10090,
   "confidence": {
-    "EXTRACTED": 3596,
-    "INFERRED": 3873
+    "EXTRACTED": 3634,
+    "INFERRED": 3932
   },
-  "gd_source_hash": "896afab13b5d50f256ea472e00c43940ed7661503bb49106ea5d778fe34e59d2"
+  "gd_source_hash": "8674b7de3e89df68d7f69f7eb278784507ad38b7238c7c7a7d1e04fc3ce6d051"
 }

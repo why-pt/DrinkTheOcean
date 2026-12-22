@@ -82,7 +82,9 @@ func go()->void:
 	h.odd_remaining_ms=42000;h.cargo[0]=3000;h._send_world(false)
 	ck(current().get("target_key",&"")==&"odd_timed" and current().get("position",Vector2.INF)==S.OddOrders.DELIVERY_AT,"active water order leads to real delivery with 3 L")
 	h.cargo[0]=0;h._send_world(false)
-	ck(current().get("target_key",&"")==&"odd_timed" and current().get("position",Vector2.INF)==S.ShoreIntake.edge_at_x(S.ShoreIntake.CENTER_X,h.trade_sea_surface_y()),"empty active timed order actually requires a wet refill")
+	var refill:=current()
+	var coast_target:Vector2=refill.get("position",Vector2.INF)
+	ck(refill.get("target_key",&"")==&"odd_timed" and coast_target.is_finite() and absf(S.OpenMap.ground_y(coast_target)-h.trade_sea_surface_y())<.005,"empty active order leads to an actual wet local coast, not necessarily the tutorial beach")
 	h.cargo[0]=500;h._send_world(false)
 	ck(current().get("position",Vector2.INF)==B.TANK_FRONT,"non-refillable partial bucket is first emptied, not sent to impossible delivery")
 	h.cargo[0]=0;h.buckets=[false,true];h.trade_tool_tiers=[0,1]

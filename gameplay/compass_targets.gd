@@ -13,6 +13,7 @@ const Photo=S.Postcard
 const Odd=S.OddOrders
 const Acts=S.Activities
 var _intro:=First.new()
+var _coast:=preload("res://gameplay/shore_navigation.gd").new()
 var _trails:=AStar2D.new()
 var _to_id := -1
 var _remaining := {}
@@ -118,10 +119,20 @@ func _water(s:S, slot:int, at:Vector2, key:StringName, title:String)->Dictionary
 	if key==&"recover":
 		if slot!=0 or not s.trade_can_recover_guest_water():return {}
 	elif not s.trade_vessel_can_fill(slot):return {}
-	var edge:=Shore.edge_at_x(Shore.CENTER_X,s.trade_sea_surface_y())
-	if not edge.is_finite():return {}
-	var contact:=bool(s.trade_intake_probe(at,slot).ok)
-	return _result(key,at,edge,title+" · возьмите сосуд" if contact and key!=&"recover" and s.trade_holding_compass(slot) else title,contact,true)
+	var level:=s.trade_sea_surface_y()
+	var actual:=s.trade_intake_probe(at,slot)
+	if actual.ok:
+		var local_edge:Vector2=actual.edge
+		return _result(key,at,local_edge,title+" · возьмите сосуд" if key!=&"recover" and s.trade_holding_compass(slot) else title,true)
+	# At the two starting positions the sign and painted path remain a reliable
+	# first lesson, not a geographical rule. Outside the yard pick a local bank.
+	var beginner:=s.trade_intro_enabled and s.trade_tool_tier(slot)==0 and Base.in_start_base(at)
+	if not beginner:
+		var best:=_coast.guide(at,level,s.trade_scoop_kit(slot),s._trade_obstacles())
+		if not best.is_empty():
+			return {"target_key":key,"position":best.position,"waypoint":best.waypoint,"title":title,"distance":at.distance_to(best.position),"satisfied":false}
+	var edge:=Shore.edge_at_x(Shore.CENTER_X,level)
+	return _result(key,at,edge,title,false,true) if edge.is_finite() else {}
 
 func _result(key:StringName, at:Vector2, dest:Vector2, title:String, here:bool, water:=false)->Dictionary:
 	if not dest.is_finite():return {}

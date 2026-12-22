@@ -19,6 +19,7 @@ func _run()->void:
 	await settle()
 	var ui=root_scene.get_node("Desk/FrontDesk")
 	var bay=root_scene.get_node("TropicalHarbor")
+	ck(ui.VERSION=="v"+String(ProjectSettings.get_setting("application/config/version")) and ui.VERSION in ui.release.text,"displayed version agrees with exported project and edition")
 	ck(bay.cam.is_current() and bay.cam.projection==Camera3D.PROJECTION_ORTHOGONAL,"real 3D orthographic camera")
 	ck(bay.find_children("*","MeshInstance3D",true,false).size()>100,"real mesh scene, including cast")
 	ck(bay.find_child("ОригинальныйТурист",true,false)!=null and bay.find_child("ОригинальныйРыбак",true,false)!=null,"both .9 GLBs instantiated")

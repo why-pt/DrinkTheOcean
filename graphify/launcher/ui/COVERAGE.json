@@ -1,7 +1,7 @@
 {
   "graphify_version": "0.9.132",
   "gd_parser_version": "0.10.0",
-  "project_version": "0.2.0-preview.11",
+  "project_version": "0.2.0-preview.12",
   "gd_files": 3,
   "gd_files_with_parse_errors": [
     {
@@ -22,10 +22,10 @@
   "module_nodes": 10,
   "module_edges": 11,
   "communities": 9,
-  "unresolved_member_call_occurrences": 180,
+  "unresolved_member_call_occurrences": 181,
   "confidence": {
     "EXTRACTED": 56,
     "INFERRED": 59
   },
-  "gd_source_hash": "4194ecc1d8dbf067c56210978139774c9b18c8330d1af533d859f64b22754709"
+  "gd_source_hash": "e58a748b0a5efcfdcb173de3228ef615c632c9d5e141c8fb7ce89e0c2c53820d"
 }

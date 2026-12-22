@@ -972,14 +972,14 @@ func _refresh_trade(id: int) -> void:
 			var pipe_cost := session.market_work_cost()
 			if session.tokens >= pipe_cost * TradeRules.SUBUNITS_PER_TOKEN:
 				available.append("P · Поставить трубу · %d жет." % pipe_cost)
-	var goal := "Западный спуск: наберите воду у самой кромки"
+	var goal := "Подойдите к воде на любом доступном берегу"
 	var shore_guidance := ""
-	if Session.ShoreIntake.on_approach(pos) and session.trade_can_fill(player):
+	if (Session.ShoreIntake.on_approach(pos) or shore.reason==Session.ShoreIntake.RESULT_DRY or shore.reason==Session.ShoreIntake.RESULT_ACCESS or shore.reason==Session.ShoreIntake.RESULT_AIR) and session.trade_can_fill(player):
 		match StringName(shore.reason):
 			Session.ShoreIntake.RESULT_DRY:
 				shore_guidance = "Здесь сухо. Спуститесь до самой воды"
 			Session.ShoreIntake.RESULT_POSITION:
-				shore_guidance = "К океану: идите между столбиками к мокрому песку"
+				shore_guidance = "Спуститесь к линии воды на любом доступном берегу"
 			Session.ShoreIntake.RESULT_AIR:
 				shore_guidance = "Сначала встаньте на берег"
 			Session.ShoreIntake.RESULT_ACCESS:

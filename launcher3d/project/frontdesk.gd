@@ -1,8 +1,8 @@
 extends Control
-const VERSION := "v0.2.0-preview.11"
+const VERSION := "v0.2.0-preview.12"
 const CORE := "DrinkTheOceanLauncherCore.exe"
 const CORE_BYTES := 6607872
-const CORE_DIGEST := "4da38c5c64d42ac230f0e87436af659b0941659fad22e4ade6ca169b78ccdee3"
+const CORE_DIGEST := "2363840c7627e8cb41ec17824f9ebc7df7217b0d57ccf2925a9f509a80541d66"
 const SAIL = preload("res://assets/port.svg")
 const NAVY := Color("#163d45")
 const INK := Color("#12383e")

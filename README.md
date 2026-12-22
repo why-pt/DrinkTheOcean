@@ -1,4 +1,12 @@
-# EVREI2.0
+# Выпей океан
+
+**Актуальная версия: v0.2.0-preview.11.**
+
+[Скачать игру для Windows x64 (один EXE)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.11/DrinkTheOcean.exe) — скачайте и запустите, распаковка не нужна.
+
+[Игра с 3D-лаунчером (ZIP)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.11/EVREI2_Efim_v0.2.0-preview.11_Launcher1.0_Windows.zip) — распакуйте в отдельную папку, запустите `DrinkTheOceanLauncher.exe`. [Все файлы релиза](https://github.com/why-pt/DrinkTheOcean/releases/tag/v0.2.0-preview.11).
+
+Для кооператива обоим игрокам нужна одна версия. Это предварительный выпуск; Windows headless проверен, игра с графикой и соединение через Интернет окончательно не проверены. Исходники: Git LFS обязателен для 12K атласа.
 
 ## Сборка для Windows
 
@@ -10,7 +18,7 @@ godot --headless --path . --editor --import
 godot --headless --path . --export-release "Windows Desktop" dist/DrinkTheOcean.exe
 ```
 
-Для запуска распространяйте `DrinkTheOcean.exe` и `DrinkTheOcean.pck` вместе, в одной папке. Оба игрока должны запускать одинаковую сборку. Экспорт использует `Main.tscn` как точку входа. Лаунчер рабочего стола в этой ветке не хранится: наличие экспортированного EXE не подтверждает, что локальный ярлык уже направлен на него.
+Для запуска распространяйте `DrinkTheOcean.exe` и `DrinkTheOcean.pck` вместе, в одной папке. Оба игрока должны запускать одинаковую сборку. Экспорт использует `Main.tscn` как точку входа. Исходники 3D-лаунчера хранятся в `launcher3d/project`, ядро — в `tools/win_launcher`.
 
 ### Граница интеграции с миром
 

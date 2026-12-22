@@ -4,7 +4,7 @@ const ROOT_NAME := &"MarketPromoArt"
 const SOURCE := "res://gameplay/market_promo_art.gd"
 const Map = preload("res://gameplay/open_map.gd")
 const Growth = preload("res://economy/market_growth.gd")
-const SITE := Vector2(-1.14,2.89)
+const SITE := preload("res://gameplay/trade_base_layout.gd").PROMO_BOARD
 const TITLES := ["ВЫВЕСКА", "ЛИСТОВКИ", "ФЛАГИ", "КУРЬЕР", "МАЯК",
 	"ЗАЗЫВАЛА", "РАДИО", "ЯРМАРКА", "АРХИПЕЛАГ", "ОКЕАНСКАЯ КАМПАНИЯ"]
 const TINTS := ["#397b7e", "#b57355", "#497b66", "#766184", "#356c86",

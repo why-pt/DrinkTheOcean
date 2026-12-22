@@ -8,6 +8,9 @@ var _built := 0
 var _filter_tier := 0
 var _pressure := 100
 var _gauge: MeshInstance3D
+var _outlet_wheel: Node3D
+var _wheel_motion: Tween
+var _rinse_baseline := false
 var _route_art: Node3D
 var _filter_art: Node3D
 var _materials: Dictionary = {}
@@ -77,6 +80,8 @@ func update_route(route: int, built: int, filter_tier: int, wear: int) -> void:
 	var installed := maxi(0, built)
 	var geometry_changed := route != _route_index or installed != _built
 	var filter_changed := filter_tier != _filter_tier
+	var played_rinse := _rinse_baseline and not geometry_changed and not filter_changed and wear == 100 and _pressure < wear
+	_rinse_baseline = true
 	_route_index = route
 	_built = installed
 	_filter_tier = maxi(0, filter_tier)
@@ -89,6 +94,25 @@ func update_route(route: int, built: int, filter_tier: int, wear: int) -> void:
 		_build_filter()
 	else:
 		_update_pressure_color()
+	if played_rinse:
+		_play_rinse_turn()
+
+func reset_interaction_motion() -> void:
+	_rinse_baseline = false
+	if _wheel_motion:
+		_wheel_motion.kill()
+	if is_instance_valid(_outlet_wheel):
+		_outlet_wheel.rotation.y = 0.0
+
+func _play_rinse_turn() -> void:
+	if not is_instance_valid(_outlet_wheel):
+		return
+	if _wheel_motion:
+		_wheel_motion.kill()
+	_wheel_motion = create_tween().set_trans(Tween.TRANS_CUBIC)
+	_wheel_motion.tween_property(_outlet_wheel, "rotation:y", _outlet_wheel.rotation.y + 2.45, 0.26).set_ease(Tween.EASE_OUT)
+	_wheel_motion.tween_interval(0.18)
+	_wheel_motion.tween_property(_outlet_wheel, "rotation:y", 0.0, 0.27).set_ease(Tween.EASE_IN_OUT)
 
 func _clear_art(branch: Node3D) -> void:
 	if is_instance_valid(branch):
@@ -101,6 +125,9 @@ func _rebuild_route() -> void:
 	_clear_art(_filter_art)
 	_filter_art = null
 	_gauge = null
+	if _wheel_motion:
+		_wheel_motion.kill()
+	_outlet_wheel = null
 	_clear_art(_route_art)
 	_route_art = null
 	if _route_index < 0 or _route_index >= _routes.size():
@@ -166,7 +193,30 @@ func _build_terminal(at: Vector3, axis: Vector3, is_outlet: bool) -> void:
 	_cylinder(node, -axis * 0.032, axis, 0.091, 0.020, badge)
 	if is_outlet:
 		_cylinder(node, axis * 0.035, axis, 0.091, 0.018, badge)
-		_box(node, Vector3.UP * 0.081, Vector3(0.048, 0.024, 0.064), badge)
+		# Operator-facing arm: the coupling endpoint sits just behind the booth
+		# face, so move the wheel to its visible end, not under a counter plank.
+		var service_end := Vector3(0.255, 0.0, 0.377)
+		_cylinder(node, service_end * 0.5, service_end.normalized(), 0.034, service_end.length() + 0.02, zinc)
+		_cylinder(node, service_end + Vector3.UP * 0.074, Vector3.UP, 0.036, 0.147, zinc)
+		_cylinder(node, service_end + Vector3.UP * 0.126, Vector3.UP, 0.021, 0.10, badge)
+		_outlet_wheel = Node3D.new()
+		_outlet_wheel.name = &"RinseValveWheel"
+		_outlet_wheel.position = service_end + Vector3.UP * 0.183
+		node.add_child(_outlet_wheel)
+		var rim := TorusMesh.new()
+		rim.inner_radius = 0.065
+		rim.outer_radius = 0.085
+		rim.rings = 20
+		rim.ring_segments = 8
+		_place(_outlet_wheel, rim, Vector3.ZERO, badge)
+		for j in 3:
+			var spin := TAU * float(j) / 3.0
+			var beam := BoxMesh.new()
+			beam.size = Vector3(0.014, 0.015, 0.071)
+			var bar := _place(_outlet_wheel, beam, Vector3(0, 0, 0.037).rotated(Vector3.UP, spin), badge)
+			bar.rotation.y = spin
+		_cylinder(_outlet_wheel, Vector3.ZERO, Vector3.UP, 0.027, 0.025, zinc)
+		_box(_outlet_wheel, Vector3(0,0.008,0.071), Vector3(0.016,0.012,0.016), _mat(&"wheel_mark",Color("#f8e1ae"),0.08))
 	else:
 		_box(node, Vector3.UP * 0.080, Vector3(0.031, 0.019, 0.038), badge)
 

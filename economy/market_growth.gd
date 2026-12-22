@@ -33,10 +33,9 @@ const FILTER_FLOW_BONUS_ML := [0, 390, 780, 1140, 1460, 1770, 2070, 2340, 2570, 
 const MAX_FILTER_LEVEL := 10
 
 const ROUTE_NAMES := ["Прямой", "Береговой"]
-const ROUTES := [
-	[Vector2(-2.5,-1), Vector2(-2.2,0.2), Vector2(-0.1,0.4), Vector2(1.6,0.35), Vector2(2.5,-1)],
-	[Vector2(-2.5,-1), Vector2(-2.6,-2.8), Vector2(-0.4,-3.3), Vector2(1.55,-3.25), Vector2(2.5,-1)]
-]
+const TradeBase = preload("res://gameplay/trade_base_layout.gd")
+# Route choice and four paid joints retain the original save identities.
+const ROUTES := [TradeBase.PIPE_STRAIGHT, TradeBase.PIPE_SHORE]
 const PIPE_PRICES := [[4, 5, 5, 6], [3, 4, 4, 5]]
 
 static func initial() -> Dictionary:

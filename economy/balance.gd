@@ -1,5 +1,7 @@
 extends RefCounted
 
+const TradeBase = preload("res://gameplay/trade_base_layout.gd")
+
 const CAPACITY := 8
 const CUP_PRICE := 24
 const CUP_SIP := 3
@@ -17,8 +19,9 @@ const BUCKET_CAPACITY := 6
 const DRAIN_INLET := Vector2(4.8, -1.5)
 
 # Legacy tank constants retain half-litre units. Live trade water uses mL in TradeRules.
-const TRADE_TANK := Vector2(-2.5, -1.0)
-const TRADE_REGISTER := Vector2(2.5, -1.0)
+const TRADE_TANK := TradeBase.TANK
+const TRADE_REGISTER := TradeBase.REGISTER
+const TRADE_SHOP := TradeBase.WORKSHOP
 const TRADE_INTERACT_RADIUS := 1.15
 const TRADE_TANK_CAPACITIES := [24, 48, 96, 192, 384, 512, 768, 1024, 1536, 2048]
 const TRADE_TANK_PRICES := [24, 48, 96, 192, 240, 300, 370, 450, 560]

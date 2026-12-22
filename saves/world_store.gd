@@ -9,7 +9,12 @@ const ScoopGear = preload("res://economy/isle_scoop_gear.gd")
 const OddOrders = preload("res://economy/odd_orders.gd")
 const Attractions = preload("res://economy/isle_attractions.gd")
 const ResidentFerry = preload("res://economy/isle_resident_ferry.gd")
-const CURRENT_VERSION := 19
+const FerryCycle = preload("res://economy/isle_ferry_cycle.gd")
+const Postcard = preload("res://economy/isle_photo_postcard.gd")
+const BuildLots = preload("res://economy/isle_build_lots.gd")
+const DayClock = preload("res://gameplay/isle_day_clock.gd")
+const Hand = preload("res://economy/hand_loadout.gd")
+const CURRENT_VERSION := 22
 const RESIDENT_MAX_STYLE := 9
 const RESIDENT_SHIP_MAX_LEVEL := 10
 # Previous trade saves were in half-litres and whole tokens; classic never changes.
@@ -46,10 +51,29 @@ func _init(path_prefix: String) -> void:
 	prefix = path_prefix
 
 func _path(copy: int) -> String:
+	return "%s.v22.%d.save" % [prefix, copy]
+
+func _v21_path(copy:int)->String:
+	return "%s.v21.%d.save" % [prefix,copy]
+
+func _has_v21()->bool:
+	return FileAccess.file_exists(_v21_path(0)) or FileAccess.file_exists(_v21_path(1))
+
+func _legacy_path(copy: int) -> String:
 	return "%s.%d.save" % [prefix, copy]
 
-func occupied() -> bool:
+func has_current_pair() -> bool:
 	return FileAccess.file_exists(_path(0)) or FileAccess.file_exists(_path(1))
+
+func occupied() -> bool:
+	return has_current_pair() or _has_v21() or FileAccess.file_exists(_legacy_path(0)) or FileAccess.file_exists(_legacy_path(1))
+
+func last_modified() -> int:
+	var latest:=0
+	var paths: Array = [_path(0),_path(1)] if has_current_pair() else ([_v21_path(0),_v21_path(1)] if _has_v21() else [_legacy_path(0),_legacy_path(1)])
+	for path:String in paths:
+		if FileAccess.file_exists(path): latest=maxi(latest,FileAccess.get_modified_time(path))
+	return latest
 
 func _default_arrival(trade: bool, served_count: int) -> Dictionary:
 	return {
@@ -180,8 +204,14 @@ func _valid_attractions(value: Variant, residents: Variant, ship_level: Variant,
 
 func _read(path: String, max_water: int) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
-	if not file or file.get_length() > 4096:
+	if not file or file.get_length() < 8 or file.get_length() > 4096:
 		return {}
+	# FileAccess.store_var writes a length prefix. Reject truncated copies
+	# before get_var can report a decode error while listing available worlds.
+	var payload_length := file.get_32()
+	if payload_length < 4 or payload_length != file.get_length() - 4:
+		return {}
+	file.seek(0)
 	var state = file.get_var(false)
 	if not state is Dictionary or not state.get("version") is int or state.version < 1 or state.version > CURRENT_VERSION:
 		return {}
@@ -293,6 +323,8 @@ func _read(path: String, max_water: int) -> Dictionary:
 				return {}
 	if state.version >= 17 and not _valid_scoop_gear(state.get("scoop_masks"), state.get("scoop_equipped"), state.trade_tool_tiers, trade):
 		return {}
+	if state.version >= 22 and not Hand.validate(state.get("hand_layout"),state.scoop_masks,state.trade_tool_tiers,state.scoop_equipped):
+		return {}
 	if state.version >= 18 and not _valid_odd_orders(state.get("odd_orders"), trade):
 		return {}
 	if state.version >= 19 and not _valid_attractions(state.get("attractions"), state.get("residents"), state.get("resident_ship_level"), trade, state.tourism):
@@ -301,6 +333,22 @@ func _read(path: String, max_water: int) -> Dictionary:
 		var spicy: Variant = state.get("spicy_stall_level")
 		if not spicy is int or spicy < 0 or spicy > 10 or (not trade and spicy != 0):
 			return {}
+	if state.version >= 20:
+		if not BuildLots.valid_state(state.get("plot_lots"), trade):
+			return {}
+		for plot_id in BuildLots.PLOT_COUNT:
+			if int(state.plot_lots[plot_id]) > BuildLots.RAW and not BuildLots.surveyed(plot_id, state.survey_mask):
+				return {}
+		# Early v20 and all earlier saves can legitimately lack this key.
+		# A malformed present state must fall back to the alternate copy.
+		if state.has("ferry_state") and FerryCycle.decode_state(state.ferry_state, state.residents.size(), state.tourism, state.resident_ship_level).is_empty():
+			return {}
+	if state.version >= 21 and (not Postcard.valid_mask(state.get("postcard_mask")) or (not trade and state.postcard_mask != 0)):
+		return {}
+	# The independent clock coordinate may be absent from older or early
+	# v21 snapshots. Do not materialize the default in the verified writer.
+	if state.has("day_clock_ms") and (not trade or not DayClock.valid_ms(state.day_clock_ms)):
+		return {}
 	if state.version >= 4:
 		for key in ["buckets", "cargo"]:
 			if not state.get(key) is Array or state[key].size() != 2:
@@ -392,19 +440,35 @@ func _read(path: String, max_water: int) -> Dictionary:
 		state.residents = []
 		state.resident_ship_level = 0
 		state.spicy_stall_level = 0
+	if state.version < 20:
+		state.plot_lots = BuildLots.initial()
+		state.erase("ferry_state") # Legacy files never carried a live manifest.
+	if state.version < 21:
+		state.postcard_mask = 0
 	return state
 
 func load_latest(max_water: int) -> Dictionary:
 	var latest := {}
+	# Slot generations never overwrite one another. Only use the newest
+	# existing generation; don't silently resurrect an older playthrough.
+	var generation:=22 if has_current_pair() else (21 if _has_v21() else 0)
 	for i in 2:
-		if FileAccess.file_exists(_path(i)):
-			var candidate := _read(_path(i), max_water)
-			if candidate.get("revision", 0) > latest.get("revision", 0):
-				latest = candidate
+		var file := _path(i) if generation==22 else (_v21_path(i) if generation==21 else _legacy_path(i))
+		if FileAccess.file_exists(file):
+			var candidate:=_read(file,max_water)
+			var version:=int(candidate.get("version",0))
+			if (version==generation if generation>0 else version<21) and candidate.get("revision",0)>latest.get("revision",0):
+				latest=candidate
 	revision = latest.get("revision", 0)
 	return latest
 
 func save_world(session: Node) -> bool:
+	var ferry_state := FerryCycle.encode_state(FerryCycle.start(), 0, Tourism.initial(), 0)
+	if session.trade_mode:
+		ferry_state = FerryCycle.encode_state(session.ferry_cycle, session.residents.size(), session.tourism, session.resident_ship_level)
+	if ferry_state.is_empty():
+		return false
+	var first_migrated := not has_current_pair() and (_has_v21() or FileAccess.file_exists(_legacy_path(0)) or FileAccess.file_exists(_legacy_path(1)))
 	var next := revision + 1
 	var path := _path(next % 2)
 	var pending := path + ".tmp"
@@ -416,7 +480,7 @@ func save_world(session: Node) -> bool:
 	var expired: bool = session.event_remaining_ms == 0
 	var tiers: Array = [session.trade_tool_tier(0), session.trade_tool_tier(1)] if session.trade_mode else [0, 0]
 	var bucket_bits: Array = [tiers[0] > 0, tiers[1] > 0] if session.trade_mode else session.buckets
-	var state := {"version": CURRENT_VERSION, "trade_mode": session.trade_mode, "trade_tool_tiers": tiers,
+	var state := {"version": CURRENT_VERSION, "hand_layout": Hand.pack(session._hands), "trade_mode": session.trade_mode, "trade_tool_tiers": tiers,
 		"market": session.market.duplicate() if session.trade_mode else DEFAULT_MARKET.duplicate(),
 		"tourism": session.tourism.duplicate() if session.trade_mode else Tourism.initial(),
 		"resort": session.resort.duplicate() if session.trade_mode else IslandInfrastructure.initial(),
@@ -427,11 +491,13 @@ func save_world(session: Node) -> bool:
 		"odd_orders": session.odd_orders.duplicate() if session.trade_mode else OddOrders.initial(),
 		"attractions": session.attractions.duplicate() if session.trade_mode else Attractions.initial(),
 		"residents": session.residents.duplicate() if session.trade_mode else [],
-		# Preserve the ship purchase, not the current in-flight voyage.
 		"resident_ship_level": session.resident_ship_level if session.trade_mode else 0,
+		"ferry_state": ferry_state,
 		"spicy_stall_level": session.spicy_stall_level if session.trade_mode else 0,
 		# Only completed island activities survive a restart, never an active contract.
 		"survey_mask": session.survey_mask if session.trade_mode else 0,
+		"plot_lots": session.plot_lots.duplicate() if session.trade_mode else BuildLots.initial(),
+		"postcard_mask": session.postcard_mask() if session.trade_mode else 0,
 		"courier_done": session.courier_done if session.trade_mode else 0,
 		"photo_participants_mask": 0 if expired else session.photo_participants_mask,
 		"arrival_snapshot": session.arrival_snapshot if session.trade_mode else _default_arrival(false, 0),
@@ -445,6 +511,8 @@ func save_world(session: Node) -> bool:
 		"register_tokens": session.register_tokens, "served_count": session.served_count, "buckets": bucket_bits, "cargo": session.cargo,
 		"pump_built": session.pump_built, "guest_profile": session.guest_profile, "revision": next, "water": session.water,
 		"tokens": session.tokens, "fullness": session.fullness, "cups": session.cups}
+	if session.trade_mode and session.has_method("day_clock_save_ms"):
+		state.day_clock_ms = int(session.call("day_clock_save_ms"))
 	file.store_var(state)
 	file.close()
 	if _read(pending, session.START_WATER) != state:
@@ -452,4 +520,12 @@ func save_world(session: Node) -> bool:
 	if DirAccess.rename_absolute(pending, path) != OK:
 		return false
 	revision = next
+	# On the FIRST successful migration both new mirrors start at the same
+	# checked state. If only that first write existed, a torn next launch
+	# could otherwise hide a perfectly good older-generation island.
+	if first_migrated:
+		var mirror:=_path(1-next%2)
+		var stage:=mirror+".tmp"
+		if DirAccess.copy_absolute(path,stage)!=OK or _read(stage,session.START_WATER)!=state or DirAccess.rename_absolute(stage,mirror)!=OK:
+			push_warning("Новый сейв записан, но резервную копию создать не удалось. Старый сейв оставлен без изменений.")
 	return true

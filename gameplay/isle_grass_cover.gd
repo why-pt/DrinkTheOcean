@@ -2,7 +2,13 @@ extends RefCounted
 ## Authoritative, island-local turf coverage. R8 texel centres match the CPU
 ## bilinear sampler and the GPU's linear clamp sampler (X across, +Z down).
 const Map = preload("res://gameplay/open_map.gd")
+const Housing = preload("res://gameplay/isle_housing_layout.gd")
+const TradeBase = preload("res://gameplay/trade_base_layout.gd")
 const Biomes = preload("res://gameplay/north_biomes.gd")
+const BuildLots = preload("res://economy/isle_build_lots.gd")
+const WestRing = preload("res://gameplay/isle_west_ring.gd")
+const FarWalks = preload("res://gameplay/far_walk_dressing.gd")
+const SouthTerrace = preload("res://gameplay/south_terrace_layout.gd")
 const MIN := Map.VIEW_MIN
 const MAX := Map.VIEW_MAX
 const SIZE := Vector2i(384, 400)
@@ -12,13 +18,9 @@ const DEFAULT_SITES: Array[Vector3] = [
 	Vector3(51.92, 51.55, 4.55), Vector3(53.2, 72.1, 5.0),
 	Vector3(-18.0, 46.6, 4.2), Vector3(2.4, 74.7, 3.6)
 ]
-const START_ROUTES := [
-	[Vector2(-1.6,2.45),Vector2(-4.3,3.08),Vector2(-7.3,2.26),Vector2(-10.2,0.6),Vector2(-12.2,-0.75),Vector2(-13.35,-1.74)],
-	[Vector2(1.48,2.7),Vector2(2.30,4.1),Vector2(1.92,5.85),Vector2(0.65,7.6),Vector2(-0.15,9.18),Vector2(-0.03,9.75)],
-	[Vector2(2.62,4.23),Vector2(4.55,4.81),Vector2(7.85,4.47),Vector2(10.24,3.38),Vector2(12.54,3.03)],
-	[Vector2(-1.85,0.65),Vector2(-0.75,0.67),Vector2(0.35,0.46),Vector2(1.38,0.18),Vector2(1.92,-0.38)],
-	[Vector2(1.96,-0.43),Vector2(1.82,-1.26),Vector2(2.07,-2.05),Vector2(2.81,-2.58),Vector2(3.43,-2.79),Vector2(3.92,-3.08)]
-]
+const START_ROUTES := [TradeBase.START_TO_SHORE,TradeBase.WATER_TO_TANK,TradeBase.WATER_TO_MARKET,
+	TradeBase.TANK_TO_WORKSHOP,TradeBase.WORKSHOP_TO_BEACON,TradeBase.ARRIVAL_TO_JUNCTION,
+	TradeBase.PUBLIC_MARKET_SPUR,TradeBase.INLAND_SPUR,TradeBase.COVE_SPUR]
 static var _cached: Image
 
 static func build(exclusions: Array[Vector3] = []) -> Image:
@@ -32,6 +34,25 @@ static func build(exclusions: Array[Vector3] = []) -> Image:
 		_clear_route(clear, Biomes.PATH_ANCHORS[i], 0.96 if i < 4 else 0.77)
 	for route in START_ROUTES:
 		_clear_route(clear, route, 0.72)
+	_clear_disk(clear, TradeBase.TANK,1.15,.54)
+	_clear_disk(clear,TradeBase.START_BOARD,.70,.34)
+	_clear_rect(clear,Rect2(TradeBase.WORKSHOP_FRAME-Vector2(1.70,1.1),Vector2(3.4,2.2)),.54)
+	_clear_disk(clear, TradeBase.CHECKOUT_FRAME, 1.30, .65)
+	_clear_disk(clear, TradeBase.WORKSHOP_FRAME, 1.17, .65)
+	_clear_route(clear, [TradeBase.QUEUE_HEAD, TradeBase.queue_slot(2)], 0.70)
+	var housing_paths := Housing.routes()
+	for i in housing_paths.size():
+		_clear_route(clear, housing_paths[i], .94 if i == 0 else .60)
+	_clear_route(clear,SouthTerrace.BRANCH,0.89)
+	_clear_rect(clear,SouthTerrace.PAD,0.60)
+	for route in WestRing.paths():
+		_clear_route(clear, route, 0.88)
+	for route in FarWalks.paths():
+		_clear_route(clear,route,.79)
+	_clear_disk(clear, WestRing.WEST_VIEW, 1.78, .68)
+	_clear_disk(clear, WestRing.GROVE, 2.04, .63)
+	for site in Housing.scenery_clearance():
+		_clear_disk(clear, Vector2(site.x, site.y), site.z, .70)
 	for site in Biomes.LANDMARKS:
 		_clear_disk(clear, Vector2(site.x, site.y), site.z * 0.70, 1.65)
 	for site in DEFAULT_SITES:
@@ -41,6 +62,8 @@ static func build(exclusions: Array[Vector3] = []) -> Image:
 	_clear_disk(clear, Vector2(0.0, -0.5), 4.95, 1.35)
 	_clear_disk(clear, Map.LIGHTHOUSE, 1.55, 0.85)
 	_clear_disk(clear, Map.EAST_COVE, 1.15, 0.95)
+	for plot_id in BuildLots.PLOT_COUNT:
+		_clear_rect(clear, BuildLots.footprint(plot_id), 0.52)
 	for i in terrain.size():
 		terrain[i] = (terrain[i] * clear[i] + 127) / 255
 	var image := Image.create_from_data(SIZE.x, SIZE.y, false, Image.FORMAT_R8, terrain)
@@ -115,6 +138,18 @@ static func _clear_disk(clear: PackedByteArray, at: Vector2, radius: float, feat
 		for col in range(lo.x, hi.x + 1):
 			var dist := ((p - Vector2(col,row)) * STEP).length()
 			var strength := roundi(smoothstep(radius,radius + feather,dist) * 255.0)
+			var i := row * SIZE.x + col
+			clear[i] = mini(clear[i], strength)
+
+static func _clear_rect(clear: PackedByteArray, rect: Rect2, feather: float) -> void:
+	var outer := rect.grow(feather)
+	var lo := Vector2i(((outer.position - MIN) / STEP).floor()).max(Vector2i.ZERO)
+	var hi := Vector2i(((outer.end - MIN) / STEP).ceil()).min(SIZE - Vector2i.ONE)
+	for row in range(lo.y, hi.y + 1):
+		for col in range(lo.x, hi.x + 1):
+			var at := MIN + (Vector2(col, row) + Vector2(0.5, 0.5)) * STEP
+			var excess := ((at - rect.get_center()).abs() - rect.size*0.5).max(Vector2.ZERO)
+			var strength := roundi(255.0 * smoothstep(0.0, feather, excess.length()))
 			var i := row * SIZE.x + col
 			clear[i] = mini(clear[i], strength)
 

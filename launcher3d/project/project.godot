@@ -1,0 +1,22 @@
+config_version=5
+[application]
+config/name="Выпей океан — Морской вокзал"
+config/icon="res://assets/port.svg"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.06,0.18,0.2,1)
+config/version="0.2.0-preview.11"
+run/main_scene="res://Launcher.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+run/max_fps=45
+[display]
+window/size/viewport_width=1080
+window/size/viewport_height=640
+window/size/window_width_override=1180
+window/size/window_height_override=700
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/msaa_3d=1
+environment/defaults/default_clear_color=Color(0.31,0.68,0.71,1)

@@ -19,9 +19,19 @@ func run() -> void:
  for marker in path.find_children("*","Label3D",true,false):
   var mesh=marker.get_node_or_null("PrintedEnamel") as MeshInstance3D
   assert(mesh and marker.layers==0 and mesh.mesh.get_aabb().size.z>0)
-  assert((mesh.material_override as ShaderMaterial).get_shader_parameter("ink_map").get_width()<=512)
+  assert((mesh.material_override as ShaderMaterial).get_shader_parameter("coverage_map").get_width()<=512)
   count+=1
  assert(count==2)
+ var crab := main.trade_island.get_node("CrabBureau/CrabBureauEnamel") as Label3D
+ assert(crab.text.begins_with("КРАБОВАЯ ИНСПЕКЦИЯ") and crab.layers == 0)
+ var crab_face := crab.get_node("PrintedEnamel") as MeshInstance3D
+ assert(is_equal_approx(crab_face.mesh.get_aabb().size.x, 1.02))
+ assert(is_equal_approx(crab_face.mesh.get_aabb().size.y, 0.51) and crab.rotation.x < 0.0)
+ var crab_paint := crab_face.material_override as ShaderMaterial
+ var crab_art := crab_paint.get_shader_parameter("ink_map") as Texture2D
+ assert(crab_art.get_width() == 768 and crab_art.get_height() == 384)
+ assert(crab_art.get_image().has_mipmaps())
+ assert(not crab_paint.get_shader_parameter("letter_mask"))
  for tier in 10:
   stage.set_stall_level(tier)
   assert(is_instance_valid(banner))

@@ -30,15 +30,16 @@ func add_palm(local_pos: Vector3, style_seed: int) -> void:
 	out.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_stem(out, height, lean, angle)
 	_collar(out, crown, angle)
-	# Alternating elevations prevent the crown collapsing into a flat umbrella.
-	for i in 7:
-		var azimuth := angle + TAU * float(i) / 7.0 + rng.randf_range(-0.15, 0.15)
+	# Wind-pressed back and forward crescents are fuller than a flat parasol.
+	# Short lower skirt leaves never enlarge the roof-clearance envelope.
+	for i in 8:
+		var azimuth := angle + TAU * float(i) / 8.0 + rng.randf_range(-0.15, 0.15)
 		var lower := i % 3 == 0
-		var length := rng.randf_range(1.12, 1.46) * tree_scale
-		var rise := rng.randf_range(0.11, 0.24) if lower else rng.randf_range(0.30, 0.50)
-		var sag := rng.randf_range(0.64, 0.83) if lower else rng.randf_range(0.37, 0.57)
-		var hue := LEAF_DARK.lerp(LEAF_TEAL, rng.randf_range(0.24, 0.91)) if lower else LEAF_TEAL.lerp(LEAF_LIT, rng.randf_range(0.17, 0.63))
-		_frond(out, crown - Vector3.UP * (0.075 if lower else 0.015), azimuth, length, rise, sag, hue, 11, rng)
+		var length := rng.randf_range(1.09, 1.37) * tree_scale
+		var rise := rng.randf_range(0.13, 0.29) if lower else rng.randf_range(0.31, 0.51)
+		var sag := rng.randf_range(0.57, 0.77) if lower else rng.randf_range(0.31, 0.54)
+		var hue := LEAF_DARK.lerp(LEAF_TEAL, rng.randf_range(0.32, 0.91)) if lower else LEAF_TEAL.lerp(LEAF_LIT, rng.randf_range(0.22, 0.72))
+		_frond(out, crown - Vector3.UP * (0.075 if lower else 0.015), azimuth, length, rise, sag, hue, 11 if lower else 12, rng)
 	for i in 2:
 		var azimuth := angle + 1.0 + i * 2.58
 		_frond(out, crown + Vector3.UP * 0.035, azimuth, (0.62 + float(i) * 0.12) * tree_scale,
@@ -56,44 +57,56 @@ func add_palm(local_pos: Vector3, style_seed: int) -> void:
 	add_child(instance)
 
 func _stem(out: SurfaceTool, height: float, lean: Vector3, phase: float) -> void:
-	var rings := 40
+	var rings := 32
 	var sides := 12
 	for i in rings:
 		var t0 := float(i) / float(rings)
 		var t1 := float(i + 1) / float(rings)
+		var lower := _stem_curve(height,lean,t0)
+		var upper := _stem_curve(height,lean,t1)
+		var tangent := (upper-lower).normalized()
 		for j in sides:
 			var a := TAU * float(j) / float(sides)
-			var b := TAU * float((j + 1) % sides) / float(sides)
-			var p0 := _stem_point(height, lean, t0, a, phase)
-			var p1 := _stem_point(height, lean, t0, b, phase)
-			var p2 := _stem_point(height, lean, t1, b, phase)
-			var p3 := _stem_point(height, lean, t1, a, phase)
-			_stem_vertex(out, p0, a, t0, phase)
-			_stem_vertex(out, p1, b, t0, phase)
-			_stem_vertex(out, p2, b, t1, phase)
-			_stem_vertex(out, p0, a, t0, phase)
-			_stem_vertex(out, p2, b, t1, phase)
-			_stem_vertex(out, p3, a, t1, phase)
+			# Duplicated seam vertices carry continuous chart coordinates.
+			var b := TAU * float(j+1) / float(sides)
+			var p0 := _stem_point(lower, t0, a, phase)
+			var p1 := _stem_point(lower, t0, b, phase)
+			var p2 := _stem_point(upper, t1, b, phase)
+			var p3 := _stem_point(upper, t1, a, phase)
+			_stem_vertex(out, p0, a, t0, phase, tangent)
+			_stem_vertex(out, p1, b, t0, phase, tangent)
+			_stem_vertex(out, p2, b, t1, phase, tangent)
+			_stem_vertex(out, p0, a, t0, phase, tangent)
+			_stem_vertex(out, p2, b, t1, phase, tangent)
+			_stem_vertex(out, p3, a, t1, phase, tangent)
 
-func _stem_point(height: float, lean: Vector3, t: float, a: float, phase: float) -> Vector3:
-	var root := Vector3.UP * height * t + lean * pow(t, 1.62)
-	var radius := lerpf(0.115, 0.054, t) + 0.070 * pow(1.0 - t, 14.0)
-	radius += 0.007 * sin(t * TAU * 8.0 + sin(a + phase) * 0.61) * (0.4 + t * 0.60)
-	radius *= 1.0 + 0.050 * sin(a * 3.0 - t * 6.0)
-	return root + Vector3(cos(a) * radius, 0.0, sin(a) * radius)
+func _stem_curve(height: float, lean: Vector3, t: float) -> Vector3:
+	var elbow := Vector3(-lean.z, 0, lean.x)
+	return Vector3.UP * height * t + lean * pow(t, 1.74) + elbow * (sin(PI*t) * t*.72)
 
-func _stem_vertex(out: SurfaceTool, p: Vector3, a: float, t: float, phase: float) -> void:
-	var broad := sin(a * 2.0 + t * 8.0 + phase) * 0.095
-	var band := sin(t * TAU * 8.0 + sin(a + phase) * 0.61)
-	var stripe := 0.16 * pow(0.5 + 0.5 * band, 2.1)
-	var old_collars := pow(0.5 + 0.5 * sin(t * TAU * 7.8 + sin(a * 2.0 + phase) * 0.70 + sin(t * 18.0)), 4.0)
-	var bark_ribbon := pow(0.5 + 0.5 * sin(a * 5.0 + t * 11.0 + phase), 3.0)
-	var tone := TRUNK.lerp(DRY_COLLAR, 0.25 + stripe + broad + 0.11 * bark_ribbon)
-	tone = tone.darkened(0.14 * pow(1.0 - t, 9.0) + maxf(0.0, -band) * 0.065 + old_collars * 0.152)
-	out.set_normal(Vector3(cos(a), -0.05, sin(a)).normalized())
+func _stem_point(root: Vector3, t: float, a: float, phase: float) -> Vector3:
+	var base := pow(1.0-t,14.0)
+	var ribs := 0.039*cos(a*3.+phase+.82*t)+.024*sin(a*7.+phase)
+	var foot := (0.071+(0.024*cos(a*5.+phase)))*base
+	var radius := lerpf(0.114,0.050,t)+foot
+	radius += 0.0058 * sin(t*TAU*8.0+sin(a+phase)*0.61) * (0.4+t*0.60)
+	radius *= 1.0+ribs
+	return root+Vector3(cos(a)*radius,0.0,sin(a)*radius)
+
+func _stem_vertex(out: SurfaceTool, p: Vector3, a: float, t: float, phase: float, tangent: Vector3) -> void:
+	var broad := sin(a*2.0 + t*8.0 + phase)*.123
+	var band := sin(t*TAU*8.0 + sin(a + phase)*.66)
+	var stripe := .17*pow(.5+.5*band,2.1)
+	var old_collars := pow(.5+.5*sin(t*TAU*7.8+sin(a*2.0+phase)*.7+sin(t*18.0)),4.)
+	var bark_ribbon := pow(.5+.5*sin(a*5.0+t*11.0+phase),3.)
+	var gray := TRUNK.lerp(DRY_COLLAR,.26+stripe+broad+.117*bark_ribbon)
+	var tone := gray.lerp(Color("#9f8865"),.13*pow(sin(a+t*4.5+phase),2.))
+	tone = tone.darkened(.17*pow(1.-t,9.)+maxf(0.,-band)*.069+old_collars*.16)
+	var side := Vector3(cos(a),0,sin(a))
+	out.set_normal((side-tangent*(side.dot(tangent)+.046)).normalized())
 	out.set_color(tone)
-	out.set_uv(Vector2(a / TAU, t))
-	out.set_uv2(Vector2(1.0, 0.0))
+	out.set_uv(Vector2(a/TAU,t))
+	out.set_uv2(Vector2(1.0,0.0))
 	out.add_vertex(p)
 
 func _collar(out: SurfaceTool, crown: Vector3, phase: float) -> void:
@@ -137,9 +150,9 @@ func _frond(out: SurfaceTool, crown: Vector3, azimuth: float, length: float, ris
 			var sweep := (downstream - upstream).normalized()
 			var fan := pow(sin(PI * (u - 0.065) / 0.96), 0.86)
 			var reach := length * fan * rng.randf_range(0.205, 0.262)
-			var span := reach * rng.randf_range(0.115, 0.145)
+			var span := reach * rng.randf_range(0.132, 0.164)
 			var reach_dir := (side * sign_at + sweep * (0.35 + u * 0.48)).normalized()
-			var drop := reach * rng.randf_range(0.38, 0.62)
+			var drop := reach * rng.randf_range(0.39, 0.64)
 			var color := hue.lerp(LEAF_LIT, 0.11 + 0.17 * fan).darkened(rng.randf_range(0.0, 0.07))
 			_leaflet(out, root, reach_dir, sweep, reach, span, drop, sign_at, color)
 	var cap := _arc(crown, axis, side, length, rise, sag, bend, 0.91)
@@ -196,7 +209,8 @@ func _face(out: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: Color, t
 	var normal := (c - a).cross(b - a).normalized()
 	var facing := normal.dot(toward) >= 0.0
 	var lit_normal := normal if facing else -normal
-	out.set_normal(lit_normal)
+	var smoothing := toward.normalized().lerp(lit_normal,0.68).normalized() if leaflet else lit_normal
+	out.set_normal(smoothing)
 	out.set_color(color)
 	out.set_uv2(Vector2(0, 1 if leaflet else 0))
 	out.set_uv(ua)

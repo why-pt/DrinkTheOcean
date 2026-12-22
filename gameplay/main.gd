@@ -11,6 +11,10 @@ const OceanVolume = preload("res://economy/ocean_volume.gd")
 const OCEAN_BPS := 10000
 const TradeIsland = preload("res://gameplay/trade_island.gd")
 const LightProfile = preload("res://gameplay/coast_light_profile.gd")
+const DayLighting = preload("res://gameplay/isle_day_lighting.gd")
+const HandInput = preload("res://gameplay/hand_slot_input.gd")
+const PocketCompass = preload("res://gameplay/pocket_compass.gd")
+const CompassTargets = preload("res://gameplay/compass_targets.gd")
 const TradeVessel = preload("res://gameplay/trade_vessel.gd")
 const IsleActivities = preload("res://economy/isle_activities.gd")
 const OddOrders = preload("res://economy/odd_orders.gd")
@@ -19,6 +23,7 @@ const SpicyFood = preload("res://economy/isle_spicy_food.gd")
 const Tourism = preload("res://economy/island_tourism.gd")
 const ScoopGear = preload("res://economy/isle_scoop_gear.gd")
 const TradeAvatar = preload("res://gameplay/trade_avatar.gd")
+const RemoteCrewActions = preload("res://gameplay/remote_crew_actions.gd")
 const BuyerEvents = preload("res://economy/buyer_event_rules.gd")
 const BuyerGiftFX = preload("res://gameplay/buyer_gift_fx.gd")
 var buyer_gift_fx := BuyerGiftFX.new()
@@ -33,18 +38,51 @@ var scientist_preview := Label.new()
 var scientist_open := false
 var scientist_order := -1
 var scientist_draft_ml := 0
+const FirstWaterShift = preload("res://gameplay/first_water_shift.gd")
+var _first_shift := FirstWaterShift.new()
 const TradeHud = preload("res://gameplay/trade_hud_v2.gd")
+const GameHudArt = preload("res://gameplay/island_hud_surfaces.gd")
 const IslandLobby = preload("res://gameplay/island_lobby_v2.gd")
+const Worlds = preload("res://saves/world_catalog.gd")
 var trade_hud := TradeHud.new()
 var crosshair := Label.new()
 var deckhands := {}
+var _remote_crew_before := PackedInt64Array()
+var _remote_crew_peer := 0
 var session := Session.new()
+const RoomTunnel = preload("res://network/room_tunnel.gd")
+const ROOM_DEFAULT_GAME_PORT := 24567
+var _room_game_port := ROOM_DEFAULT_GAME_PORT
+var room_tunnel := RoomTunnel.new()
+var _room_role := ""
+var _room_host_slot := 0
+var _room_world_name := ""
+var _world_catalog := Worlds.new()
+var _room_resume := false
+var _room_trade := true
+var _room_session_active := false
+var _room_url := ""
 var trade_island := TradeIsland.new()
 var trade_vessel := TradeVessel.new()
+var pocket_compass := PocketCompass.new()
+var _compass_targets := CompassTargets.new()
+var _compass_scan_delay := 0.0
+var _compass_held := false
+var _hotbar_heading := ""
 var fallback_meshes: Array[MeshInstance3D] = []
 var trade_shop := TradeShop.new()
+const IslandPlotPanel = preload("res://gameplay/land_plot_panel.gd")
+var plot_panel := IslandPlotPanel.new()
+const Postcard = preload("res://economy/isle_photo_postcard.gd")
+const PostcardHud = preload("res://gameplay/postcard_hud.gd")
+const PostcardMarkers = preload("res://gameplay/postcard_island_markers.gd")
+var postcard_hud := PostcardHud.new()
+var postcard_markers := PostcardMarkers.new()
+var _postcard_shutter_down := false
+var _postcard_pulse_elapsed := 0.0
 var view_camera: Camera3D
 var main_sun: DirectionalLight3D
+var _day_lighting := DayLighting.new()
 var trade_active := false
 var yaw := 0.0
 var pitch := -0.08
@@ -63,11 +101,22 @@ var trade_session_strip: PanelContainer
 var trade_message := Label.new()
 var trade_message_until_ms := 0
 var session_panel_open := false
-var lobby_waiting := false
-const DISPLAY_PREFS := "user://display_settings.cfg"
-var _windowed_size := Vector2i.ZERO
+const GameSettingsPanel = preload("res://gameplay/isle_settings_panel.gd")
+var game_settings := GameSettingsPanel.new()
+var pause_settings := Button.new()
+var _exit_warning: AcceptDialog
+var _close_accepted := false
+var _handles_system_close := false
+var _previous_auto_quit := true
+var _pre_exit_mouse_mode := Input.MOUSE_MODE_VISIBLE
 
 func _ready() -> void:
+	# Only the top-level game owns the root window's quit policy, never a preview.
+	if get_parent() == get_tree().root:
+		_handles_system_close = true
+		_previous_auto_quit = get_tree().auto_accept_quit
+		get_tree().auto_accept_quit = false
+		get_window().close_requested.connect(_on_game_window_close)
 	session.name = "Session"
 	add_child(session)
 	if ResourceLoader.exists("res://world/World.tscn"):
@@ -78,6 +127,7 @@ func _ready() -> void:
 		fallback_meshes.append(_box(Vector3(11, 0.4, 7), Vector3(0, -0.2, 0), Color("#e0c591")))
 		fallback_meshes.append(_box(Vector3(1, 0.12, 1), Vector3(0, 0.06, -2), Color("#196276")))
 	add_child(trade_island)
+	trade_island.add_child(postcard_markers)
 	trade_island.add_child(buyer_gift_fx)
 	trade_island.add_child(tourist_photo_fx)
 	for pos: Vector2 in Balance.BOOTHS:
@@ -86,15 +136,16 @@ func _ready() -> void:
 	classic_markers.append(_marker(Balance.DRAIN_INLET, "Слив · F"))
 	pump_label = _marker(Balance.PUMP_SITE, "Построить насос")
 	classic_markers.append(pump_label)
-	trade_markers.append(_marker(Session.DRINK_AT, "Мелководье"))
 	trade_markers.append(_marker(Balance.TRADE_TANK, "Бак"))
-	trade_markers.append(_marker(Balance.SHOP, "Мастерская"))
-	trade_markers[0].position.y = 0.34
-	trade_markers[1].position.y = 1.50
-	trade_markers[2].position.y = 2.12
+	trade_markers.append(_marker(Balance.TRADE_SHOP, "Мастерская"))
+	trade_markers[0].position.y = 1.50
+	trade_markers[1].position.y = 2.12
 	view_camera = Camera3D.new()
 	add_child(view_camera)
 	view_camera.add_child(trade_vessel)
+	view_camera.add_child(pocket_compass)
+	pocket_compass.set_equipped(false)
+	pocket_compass.readout_changed.connect(_on_compass_readout)
 	_reset_camera()
 	main_sun = DirectionalLight3D.new()
 	add_child(main_sun)
@@ -103,6 +154,8 @@ func _ready() -> void:
 	add_child(layer)
 	_build_session_ui(layer)
 	_build_trade_hud(layer)
+	layer.add_child(postcard_hud)
+	session.postcard_notice.connect(postcard_hud.show_notice)
 	# Lobby is wholly separate from the gameplay HUD and the shop modal.
 	layer.add_child(lobby)
 	lobby.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -110,21 +163,100 @@ func _ready() -> void:
 	lobby.resume_requested.connect(_resume_from_lobby)
 	lobby.join_requested.connect(_join_from_lobby)
 	lobby.fullscreen_requested.connect(_toggle_fullscreen)
-	_apply_display_preferences.call_deferred()
+	lobby.settings_requested.connect(game_settings.open)
+	add_child(room_tunnel)
+	_room_url = OS.get_environment("EVREI_ROOM_URL").strip_edges()
+	_room_game_port = clampi(int(ProjectSettings.get_setting("network/rooms/local_port", ROOM_DEFAULT_GAME_PORT)), 1, 65535)
+	if _room_url.is_empty():
+		_room_url = str(ProjectSettings.get_setting("network/rooms/relay_url", "")).strip_edges()
+	lobby.set_room_available(not _room_url.is_empty(), "Сервис комнат ещё не настроен в этой сборке.")
+	lobby.room_host_requested.connect(_create_code_room)
+	lobby.room_join_requested.connect(_join_code_room)
+	lobby.room_cancel_requested.connect(_cancel_code_room)
+	room_tunnel.room_created.connect(_code_room_created)
+	room_tunnel.tunnel_ready.connect(_code_room_ready)
+	room_tunnel.tunnel_closed.connect(_code_room_closed)
 	_refresh_lobby_slots()
 	layer.add_child(trade_shop)
 	trade_shop.setup(session)
 	trade_shop.opened.connect(func(): Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
 	trade_shop.closed.connect(func():
-		if trade_active:
+		trade_island.set_harbor_work_surface(&"")
+		if trade_active and not game_settings.visible:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	)
 	_build_scientist_modal(layer)
+	_build_plot_modal(layer)
+	_setup_game_settings()
 	session.status.connect(_show_session_status)
 	session.buyer_gift_resolved.connect(_show_buyer_gift)
 	session.tourist_photo_resolved.connect(_show_tourist_photo)
 	session.changed.connect(_refresh)
+	session.ferry_changed.connect(_refresh_ferry_snapshot)
+	session.resident_market_changed.connect(_refresh_resident_market)
+	session.set_resident_market_position_provider(trade_island.resident_market_point)
 	_refresh()
+
+func _build_plot_modal(layer: CanvasLayer) -> void:
+	layer.add_child(plot_panel)
+	plot_panel.opened.connect(func():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		session.move_local(Vector2.ZERO, 0.05)
+		_refresh_trade_modal_display()
+	)
+	plot_panel.closed.connect(func():
+		if trade_active and not lobby.visible and not _trade_modal_open():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_refresh_trade_modal_display()
+	)
+	plot_panel.action_requested.connect(_submit_plot_action)
+	session.lot_result.connect(_on_plot_result)
+
+func _trade_modal_open() -> bool:
+	return game_settings.visible or trade_shop.visible or session_panel_open or scientist_open or plot_panel.visible
+
+func _refresh_trade_modal_display() -> void:
+	var visible_modal := _trade_modal_open()
+	trade_hud.set_modal_open(not trade_active or visible_modal)
+	crosshair.visible = trade_active and not visible_modal and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+func _plot_quote_here(id: int) -> Dictionary:
+	if not trade_active or session.peer == null or session.connecting:
+		return {}
+	var quote := session.lot_quote(id)
+	if not quote.is_empty():
+		var local_position: Vector2 = session.positions.get(multiplayer.get_unique_id(), Vector2.INF)
+		quote.in_range = session.lot_near(local_position) == id
+	return quote
+
+func _refresh_plots() -> void:
+	if not trade_active or session.peer == null or lobby.visible:
+		plot_panel.reset_session()
+		return
+	trade_island.update_plot_lots(session.plot_lots, session.survey_mask)
+	if not plot_panel.visible:
+		return
+	var current := _plot_quote_here(plot_panel.plot_id())
+	if current.is_empty():
+		plot_panel.invalidate("План участка пока недоступен.")
+	else:
+		plot_panel.refresh_quote(current)
+		if not bool(current.in_range):
+			plot_panel.invalidate("Подойдите к табличке участка, чтобы продолжить.")
+
+func _submit_plot_action(id: int, kind: int, expected: int) -> void:
+	var current := _plot_quote_here(id)
+	if current.is_empty() or not bool(current.in_range):
+		plot_panel.apply_result(id, false, "Подойдите к табличке участка, чтобы продолжить.", current)
+		return
+	if int(current.revision) != expected:
+		plot_panel.apply_result(id, false, "План уже изменился. Проверьте новую смету.", current)
+		return
+	# Session rechecks the observed stage, exact funds, range and occupancy.
+	session.lot_action_local(id, kind, expected)
+
+func _on_plot_result(id: int, ok: bool, result: String) -> void:
+	plot_panel.apply_result(id, ok, result, _plot_quote_here(id))
 
 func _build_scientist_modal(layer: CanvasLayer) -> void:
 	scientist_overlay = ColorRect.new()
@@ -169,7 +301,7 @@ func _close_scientist() -> void:
 	scientist_order = -1
 	scientist_overlay.hide()
 	scientist_meter.clear()
-	if trade_active and not trade_shop.visible and not session_panel_open:
+	if trade_active and not _trade_modal_open():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _scientist_order_valid() -> bool:
@@ -223,22 +355,105 @@ func _confirm_scientist() -> void:
 	session.scientist_pour_local(order, draft)
 
 func _slot_store(slot_id: int) -> Session.WorldStore:
-	return Session.WorldStore.new("user://world_%d" % (slot_id + 1))
+	return Session.WorldStore.new(_world_catalog.prefix(slot_id))
 
 func _refresh_lobby_slots() -> void:
-	var slots: Array[bool] = []
-	for i in 3:
-		slots.append(_slot_store(i).occupied())
-	lobby.set_slots(slots)
+	var view := _world_catalog.scan(Session.START_WATER)
+	lobby.set_worlds(view.entries, view.next_id)
+
+func _new_world_still_free(slot_id: int) -> bool:
+	var view := _world_catalog.scan(Session.START_WATER)
+	if slot_id >= 0 and slot_id == int(view.next_id):
+		return true
+	lobby.set_worlds(view.entries, view.next_id)
+	_show_session_status("Список островов изменился. Нажмите «Создать» ещё раз.")
+	return false
+
+func _start_new_world(slot_id: int, title: String, selected_port: int, trade: bool, room_only := false) -> void:
+	var storage := _slot_store(slot_id)
+	session.open(true, "", selected_port, storage, false, trade, room_only)
+	if session.store == storage and session.peer != null and storage.occupied():
+		if not _world_catalog.save_title(slot_id, title):
+			_show_session_status("Мир сохранён. Имя не записалось: он будет виден под номером.")
 
 func _create_from_lobby(slot_id: int, mode_id: int, selected_port: int) -> void:
-	session.open(true, "", selected_port, _slot_store(slot_id), false, mode_id == IslandLobby.TRADE)
+	if _new_world_still_free(slot_id):
+		_start_new_world(slot_id, lobby.pending_world_name, selected_port, mode_id == IslandLobby.TRADE)
 
 func _resume_from_lobby(slot_id: int, selected_port: int) -> void:
 	session.open(true, "", selected_port, _slot_store(slot_id), true, false)
 
 func _join_from_lobby(ip: String, selected_port: int) -> void:
 	session.open(false, ip, selected_port)
+
+func _create_code_room(slot: int, trade: bool, resume: bool) -> void:
+	if _room_url.is_empty() or not _room_role.is_empty() or session.peer:
+		lobby.set_room_status("error", "Сейчас нельзя открыть новую комнату.")
+		return
+	if not resume and not _new_world_still_free(slot):
+		lobby.set_room_status("error", "Список островов обновился. Создайте комнату ещё раз.")
+		return
+	_room_role = "host"
+	_room_host_slot = slot
+	_room_world_name = lobby.pending_world_name if not resume else ""
+	_room_trade = trade
+	_room_resume = resume
+	lobby.set_room_status("connecting", "Создаём комнату…")
+	if room_tunnel.create_room(_room_url, _room_game_port) != OK:
+		_code_room_closed("Не удалось открыть сервис комнат.")
+
+func _join_code_room(code: String) -> void:
+	if _room_url.is_empty() or not _room_role.is_empty() or session.peer:
+		return
+	_room_role = "guest"
+	lobby.set_room_status("connecting", "Входим в комнату…")
+	if room_tunnel.join_room(_room_url, code) != OK:
+		_code_room_closed("Не удалось подключиться к сервису комнат.")
+
+func _code_room_created(code: String) -> void:
+	if _room_role == "host":
+		lobby.set_room_status("waiting", "Отправьте этот код второму игроку.", code)
+
+func _code_room_ready(local_port: int) -> void:
+	if _room_role.is_empty() or _room_session_active:
+		return
+	if _room_role == "host":
+		if _room_resume:
+			session.open(true, "", _room_game_port, _slot_store(_room_host_slot), true, false, true)
+		elif _new_world_still_free(_room_host_slot):
+			_start_new_world(_room_host_slot, _room_world_name, _room_game_port, _room_trade, true)
+		else:
+			_code_room_closed("Список островов обновился. Создайте комнату ещё раз.")
+			return
+	else:
+		session.open(false, "127.0.0.1", local_port)
+	if not session.peer:
+		_code_room_closed("Не удалось запустить игровой сеанс комнаты.")
+		return
+	_room_session_active = true
+	lobby.set_room_status("idle")
+
+func _cancel_code_room() -> void:
+	var had_session := _room_session_active
+	_reset_code_room()
+	if had_session:
+		session.close("Комната закрыта.")
+	lobby.set_room_status("idle")
+
+func _reset_code_room() -> void:
+	_room_role = ""
+	_room_world_name = ""
+	_room_session_active = false
+	room_tunnel.stop()
+
+func _code_room_closed(reason: String) -> void:
+	if _room_role.is_empty():
+		return
+	var had_session := _room_session_active
+	_reset_code_room()
+	if had_session:
+		session.close("")
+	lobby.set_room_status("error", reason)
 
 func _build_session_ui(layer: CanvasLayer) -> void:
 	var layout := Control.new()
@@ -248,14 +463,23 @@ func _build_session_ui(layer: CanvasLayer) -> void:
 	classic_panel = PanelContainer.new()
 	layout.add_child(classic_panel)
 	classic_panel.position = Vector2(16, 16)
+	GameHudArt.mount(classic_panel, "classic", 12, 8)
+	message.add_theme_color_override("font_color", GameHudArt.MOSS)
+	hud.add_theme_color_override("font_color", GameHudArt.INK)
 	var classic_column := VBoxContainer.new()
 	classic_panel.add_child(classic_column)
 	classic_column.add_child(message)
 	classic_column.add_child(hud)
 	var classic_leave := Button.new()
 	classic_leave.text = "Выйти из сеанса"
+	_skin_session_button(classic_leave)
 	classic_leave.pressed.connect(func(): session.close("Сеанс закрыт."))
 	classic_column.add_child(classic_leave)
+	var classic_settings := Button.new()
+	classic_settings.text = "Настройки · Esc"
+	_skin_session_button(classic_settings)
+	classic_settings.pressed.connect(game_settings.open)
+	classic_column.add_child(classic_settings)
 	trade_session_strip = PanelContainer.new()
 	layout.add_child(trade_session_strip)
 	trade_session_strip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -265,25 +489,44 @@ func _build_session_ui(layer: CanvasLayer) -> void:
 	trade_session_strip.offset_top = 18
 	trade_session_strip.offset_bottom = 48
 	trade_session_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	GameHudArt.mount(trade_session_strip, "notice", 10, 5)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	trade_session_strip.add_child(column)
 	trade_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	trade_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	trade_message.add_theme_font_size_override("font_size", 14)
+	trade_message.add_theme_font_size_override("font_size", 13)
+	trade_message.add_theme_color_override("font_color", GameHudArt.INK)
 	trade_message.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(trade_message)
+	pause_settings.name = "PauseSettingsButton"
+	pause_settings.text = "Настройки"
+	_skin_session_button(pause_settings)
+	pause_settings.pressed.connect(game_settings.open)
+	column.add_child(pause_settings)
 	leave.text = "Выйти из сеанса"
+	_skin_session_button(leave)
 	leave.pressed.connect(func(): session.close("Сеанс закрыт."))
 	column.add_child(leave)
 
+func _skin_session_button(button: Button) -> void:
+	for state in ["normal", "hover", "pressed"]:
+		var look := GameHudArt.quiet_button()
+		if state != "normal":
+			look.bg_color = Color("#d6b384") if state == "pressed" else Color("#fff1d2")
+		button.add_theme_stylebox_override(state, look)
+	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(role, GameHudArt.INK)
+
 func _show_session_status(value: String) -> void:
+	if _room_session_active and not session.peer:
+		_reset_code_room()
+		lobby.set_room_status("error" if not value.is_empty() else "idle", value)
 	lobby.set_status(value)
 	message.text = value
 	trade_message.text = value
 	trade_message_until_ms = Time.get_ticks_msec() + 3700
 	if not value.is_empty() and not session.peer:
-		lobby_waiting = false
 		lobby.set_waiting(false)
 
 func _refresh_trade_session_strip() -> void:
@@ -291,6 +534,7 @@ func _refresh_trade_session_strip() -> void:
 	var show_notice := trade_active and not trade_shop.visible and not trade_message.text.is_empty() and Time.get_ticks_msec() < trade_message_until_ms
 	trade_session_strip.visible = show_session or show_notice
 	leave.visible = show_session
+	pause_settings.visible = show_session
 	trade_message.visible = show_notice
 
 func _marker(pos: Vector2, title: String) -> Label3D:
@@ -320,25 +564,36 @@ func _reset_camera() -> void:
 	view_camera.position = Vector3(0, 10, 10)
 	view_camera.look_at(Vector3.ZERO)
 
+func _refresh_resident_market() -> void:
+	if trade_active:
+		trade_island.update_resident_market(session.resident_market_tracks, session.resident_market_tickets)
+
+func _refresh_ferry_snapshot() -> void:
+	if trade_active:
+		trade_island.update_ferry_snapshot(session.ferry_cycle, session.ferry_settled_recent)
+
 func _refresh() -> void:
 	var local_id := multiplayer.get_unique_id()
 	var playing_trade := session.trade_mode and session.positions.has(local_id)
 	if trade_active != playing_trade:
 		trade_active = playing_trade
 		if not trade_active:
+			trade_island.reset_ferry_scene()
+			trade_island.reset_harbor_transactions()
 			_island_seen.clear()
 			_island_note_until = 0
 			_close_scientist()
 		if trade_active:
-			yaw = -0.32
+			yaw = 0.0
 			pitch = -0.18
 			view_camera.fov = 83.0
 			get_viewport().msaa_3d = Viewport.MSAA_2X
 			view_camera.environment = trade_island.beach_environment
 			LightProfile.configure_sun(main_sun)
-			trade_island.update_sun(main_sun.global_basis.z)
-			main_sun.shadow_enabled = true
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			_day_lighting.reset()
+			_day_lighting.update(trade_island,main_sun,session.visual_day_ms(),session.thirst_weather,0.0,true)
+			if not game_settings.visible:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		else:
 			trade_shop.hide_shop()
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -353,18 +608,25 @@ func _refresh() -> void:
 			_reset_camera()
 	for label in classic_markers:
 		label.visible = not trade_active
-	for i in trade_markers.size():
-		var label := trade_markers[i]
+	for label in trade_markers:
 		var distance := Vector2(label.position.x, label.position.z).distance_to(session.positions.get(local_id, Vector2.INF))
-		label.visible = trade_active and not trade_shop.visible and (i == 0 or distance > 3.0)
+		label.visible = trade_active and not trade_shop.visible and distance > 3.0
 	if not trade_active:
 		trade_island.reset_market_buffer_observation()
 	trade_island.visible = trade_active
-	trade_vessel.visible = trade_active
+	postcard_markers.apply_state(session.postcard_is_available(), session.postcard_mask())
+	if not trade_active:
+		trade_vessel.hide()
+		if _compass_held: pocket_compass.clear_target()
+		pocket_compass.set_equipped(false)
+		_compass_held=false
+		_hotbar_heading=""
 	if world_view:
 		world_view.visible = not trade_active
 	for mesh in fallback_meshes:
 		mesh.visible = not trade_active
+	if trade_active:
+		_refresh_resident_market()
 	var event_pending := trade_active and (_kid_gift_pending() or _tourist_photo_pending())
 	trade_island.set_event_guest(session.event_order_id if event_pending else -1, session.event_kind)
 	trade_island.update_scientist_prop(trade_active and session.trade_scientist_target_ml() > 0)
@@ -374,14 +636,15 @@ func _refresh() -> void:
 		var confirmed := OceanVolume.change_used(session.ocean_used_km3, session.ocean_used_ml, -held)
 		trade_island.update_tourism(session.tourism, int(session.market.ad))
 		trade_island.update_inhabitants(session.attractions, session.residents, session.resident_ship_level, session.resident_voyage_ms, session.spicy_stall_level)
-		main_sun.light_color = Color("#ffdfb4") if session.thirst_weather == SpicyFood.HEAT else (Color("#e4edff") if session.thirst_weather == SpicyFood.BREEZE else Color("#ffeccf"))
 		trade_island.update_resort(session.resort)
 		trade_island.update_state(OCEAN_BPS - net_bps, OCEAN_BPS, session.tank_units,
 			session.tank_capacity(), session.served_count, session.trade_intro_enabled,
-			_ocean_basis_points(confirmed[0]), session.trade_queue_visible, session.island_tide_mm / 1000.0, int(session.market.stall) > 0)
+			_ocean_basis_points(confirmed[0]), session.trade_queue_visible, 0.0, int(session.market.stall) > 0,
+			session.trade_sea_surface_y())
 		trade_island.update_market(session.market)
 		trade_island.update_equipment_levels(session.tank_level, session.register_level)
 		trade_island.observe_market_buffer(session.market_pipe_ready_ml, session.served_count)
+		trade_island.observe_harbor_transactions(session.register_tokens, session.tokens, session.served_count, session.tank_units)
 		trade_island.update_isle_activities(session.survey_mask, session.courier_done, session.courier_remaining_ms > 0)
 		trade_island.update_odd_orders(session.odd_orders, session.odd_remaining_ms)
 		trade_island.update_ocean_progress_label("Из океана: " + _ocean_drawn(session.ocean_used_km3, session.ocean_used_ml))
@@ -397,6 +660,16 @@ func _refresh() -> void:
 		if not photo_pending:
 			trade_island.update_gift_prompt(_kid_gift_pending())
 		var local_slot := session.slot(local_id)
+		var holding:=session.trade_holding_compass(local_slot)
+		trade_vessel.visible=not holding
+		if holding!=_compass_held:
+			_compass_scan_delay=0.0
+			_hotbar_heading=""
+			if not holding:pocket_compass.clear_target()
+		_compass_held=holding
+		pocket_compass.set_crew_slot(local_slot)
+		pocket_compass.set_equipped(holding)
+		trade_vessel.set_crew_slot(local_slot)
 		trade_vessel.set_tool_contents(session.trade_tool_tier(local_slot), session.cargo[local_slot], session.trade_scoop_kit(local_slot), session.trade_carry_capacity(local_slot))
 	pump_label.text = "Насос" if session.pump_built else "Построить насос · %d" % Balance.PUMP_PRICE
 	if world_view and world_view.has_method("apply_pump_state"):
@@ -410,15 +683,13 @@ func _refresh() -> void:
 		_refresh_lobby_slots()
 	lobby.visible = in_lobby
 	var waiting_now := in_lobby and session.peer != null
-	if lobby_waiting != waiting_now:
-		lobby_waiting = waiting_now
-		lobby.set_waiting(waiting_now)
+	lobby.set_waiting(waiting_now)
 	classic_panel.visible = admitted and not trade_active
 	hud.visible = classic_panel.visible
 	_refresh_trade_session_strip()
 	_refresh_scientist()
-	trade_hud.set_modal_open(not trade_active or trade_shop.visible or session_panel_open or scientist_open)
-	crosshair.visible = trade_active and not trade_shop.visible and not session_panel_open and not scientist_open and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	_refresh_plots()
+	_refresh_trade_modal_display()
 	hud.text = "Океан осушён!" if session.water == 0 else "Осталось %d делений" % session.water
 	if trade_active:
 		_refresh_trade(local_id)
@@ -451,12 +722,47 @@ func _refresh() -> void:
 			var deckhand := TradeAvatar.new()
 			add_child(deckhand)
 			deckhand.build(Color("#e3704f") if id == 1 else Color("#389b9a"))
-			deckhand.position = Vector3(pos.x, OpenMap.foot_y(pos), pos.y)
+			deckhand.position = Vector3(pos.x, session.actor_foot_y(id), pos.y)
 			deckhands[id] = deckhand
 	for id in deckhands.keys():
 		if not trade_active or not session.positions.has(id):
 			deckhands[id].queue_free()
 			deckhands.erase(id)
+	_refresh_remote_crew_loadout()
+
+func _refresh_remote_crew_loadout() -> void:
+	if not trade_active or deckhands.is_empty() or session.connecting:
+		_remote_crew_before.clear()
+		_remote_crew_peer = 0
+		return
+	var actor_id: int = deckhands.keys()[0]
+	var before_peer := _remote_crew_peer
+	_remote_crew_peer = actor_id
+	var tier0 := session.trade_tool_tier(0)
+	var tier1 := session.trade_tool_tier(1)
+	var kit0 := session.trade_scoop_kit(0)
+	var kit1 := session.trade_scoop_kit(1)
+	var row := PackedInt64Array([session.cargo[0],session.cargo[1],session.tank_units,
+		session.ocean_used_km3,session.ocean_used_ml,session.served_count,tier0,kit0,tier1,kit1])
+	var slot := session.slot(actor_id)
+	var remote: Node3D = deckhands[actor_id]
+	remote.set_remote_tool(tier0 if slot==0 else tier1,kit0 if slot==0 else kit1,
+		int(session.cargo[slot]),session.trade_carry_capacity(slot),session.trade_holding_compass(slot))
+	var at: Vector2 = session.positions[actor_id]
+	remote.align_landing_from_snapshot(Vector3(at.x,session.actor_foot_y(actor_id),at.y),
+		session.actor_airborne(actor_id),Session.OpenMap.foot_y)
+	if before_peer == actor_id:
+		var action := RemoteCrewActions.compare(_remote_crew_before,row,slot)
+		if action == RemoteCrewActions.SCOOP:
+			# The committed gesture survives any visual timing gap. Only turn
+			# it toward a wet point we can recompute from this replicated frame.
+			var wet_probe := session.trade_intake_probe(at, slot)
+			var wet: Vector3 = wet_probe.get("target", Vector3.INF)
+			var aim := Vector2(wet.x,wet.z) if bool(wet_probe.get("ok",false)) and wet.is_finite() else Vector2.INF
+			remote.show_confirmed_action(action,aim)
+		elif action == RemoteCrewActions.POUR:
+			remote.show_confirmed_action(action,Balance.TRADE_TANK)
+	_remote_crew_before = row
 
 func _build_trade_hud(layer: CanvasLayer) -> void:
 	var overlay := Control.new()
@@ -469,9 +775,9 @@ func _build_trade_hud(layer: CanvasLayer) -> void:
 	crosshair.text = "•"
 	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	crosshair.add_theme_font_size_override("font_size", 22)
-	crosshair.add_theme_color_override("font_outline_color", Color("#10242f"))
-	crosshair.add_theme_constant_override("outline_size", 6)
+	crosshair.add_theme_font_size_override("font_size", 16)
+	crosshair.add_theme_color_override("font_outline_color", GameHudArt.INK)
+	crosshair.add_theme_constant_override("outline_size", 4)
 	crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	crosshair.offset_left = -16
 	crosshair.offset_right = 16
@@ -537,7 +843,7 @@ func _already_in_photo(player: int) -> bool:
 func _show_tourist_photo(participants: int) -> void:
 	if not trade_active or participants <= 0:
 		return
-	var spot := trade_island.to_global(Vector3(Balance.TRADE_REGISTER.x + 0.55, 1.24, Balance.TRADE_REGISTER.y + 0.37))
+	var spot := trade_island.checkout_world_point(Vector3(0.55, 1.24, 0.37))
 	if trade_island.has_method(&"tourist_photo_flash_position"):
 		spot = trade_island.call(&"tourist_photo_flash_position")
 	tourist_photo_fx.play(spot)
@@ -563,7 +869,7 @@ func _show_buyer_gift(outcome: int) -> void:
 		BuyerEvents.GiftOutcome.FOUND_TOKEN: visual = "paid"
 		BuyerEvents.GiftOutcome.SPLASH: visual = "splash"
 	if not visual.is_empty():
-		var origin := Vector3(Balance.TRADE_REGISTER.x + 0.45, 0.99, Balance.TRADE_REGISTER.y + 0.40)
+		var origin := trade_island.checkout_world_point(Vector3(0.45, 0.99, 0.40))
 		buyer_gift_fx.play(origin, visual)
 
 var _island_seen := {}
@@ -592,8 +898,9 @@ func _refresh_trade(id: int) -> void:
 	var shortage := maxi(0, quote - session.tank_units)
 	var till_full := quote > 0 and session.register_tokens + price > till_max
 	var ocean_can_draw := session.trade_ocean_can_draw()
-	var can_fill := session.trade_can_draw_at(pos, player)
-	var can_pour := filled > 0 and session.tank_units < tank_max
+	var shore := session.trade_intake_probe(pos, player)
+	var can_fill := bool(shore.ok) and session.trade_can_fill(player)
+	var can_pour := session.trade_can_pour(player)
 	var can_sell := quote > 0 and shortage == 0 and not till_full and session.trade_head_ready()
 	var can_collect := session.register_tokens > 0
 	var near_register := _near(pos, Balance.TRADE_REGISTER)
@@ -602,6 +909,11 @@ func _refresh_trade(id: int) -> void:
 	var photo_pending := _tourist_photo_pending()
 	var photo_can_join := photo_pending and near_register and not _already_in_photo(player)
 	var available := PackedStringArray()
+	var postcard_site := _postcard_site_here()
+	if postcard_site >= 0 and not Postcard.has_shot(session.postcard_mask(), postcard_site):
+		available.append("C · Снять открытку")
+	if session.lot_near(pos) >= 0:
+		available.append("E · План участка")
 	var odd := OddOrderText.present(pos, Vector2(-sin(yaw), -cos(yaw)), filled,
 		int(session.odd_orders.bulk_ml), bool(session.odd_orders.timed_done), session.odd_remaining_ms, session.buckets.has(true))
 	available.append_array(odd.actions)
@@ -625,13 +937,17 @@ func _refresh_trade(id: int) -> void:
 				activity_text = "Курьер: все три рейса выполнены"
 		elif pos.y > 20.0:
 			activity_text = "Вехи острова: %d / %d" % [IsleActivities.survey_count(session.survey_mask), IsleActivities.SURVEYS.size()]
+	if session.postcard_is_available() and pos.distance_to(IsleActivities.SURVEYS[2]) < 22.0 and session.courier_remaining_ms <= 0:
+		activity_text = "%s · %d из %d" % [Postcard.TITLE, Postcard.capture_count(session.postcard_mask()), Postcard.SITE_COUNT]
 	var gift_prompt := ""
 	var waiting_customer := session.trade_queue_visible == 0 and session.trade_available_ml() > 0
 	var gift_available := false
 	if can_fill:
-		available.append("E · Долить воду" if filled > 0 else ("E · Набрать шлангом" if session.trade_scoop_kit(player) == ScoopGear.HOSE else "E · Набрать воду"))
-	if _near(pos, Session.DRINK_AT) and session.trade_can_recover_guest_water():
-		available.append("F · Вернуть воду напарника в океан")
+		available.append("E · Долить у кромки" if filled > 0 else ("E · Набрать шлангом" if session.trade_scoop_kit(player) == ScoopGear.HOSE else "E · Зачерпнуть у кромки"))
+	if bool(shore.ok) and session.trade_can_recover_guest_water():
+		available.append("F · Вылить остаток напарника в океан")
+	if session.trade_holding_compass(player) and ((bool(shore.ok) and filled<max_load) or (_near(pos,Balance.TRADE_TANK) and filled>0)):
+		available.append("1–5 · Возьмите ёмкость")
 	if _near(pos, Balance.TRADE_TANK) and can_pour:
 		available.append("E · Перелить воду")
 	if near_register:
@@ -645,7 +961,7 @@ func _refresh_trade(id: int) -> void:
 			available.append("E · Продать %s" % _volume(quote))
 		if can_collect:
 			available.append("F · Забрать %s жет." % _tokens(session.register_tokens))
-	if _near(pos, Balance.SHOP):
+	if _near(pos, Balance.TRADE_SHOP):
 		available.append("E · Открыть мастерскую")
 	var pipe_target := session.market_work_position()
 	if pipe_target.is_finite() and pos.distance_to(pipe_target) <= Session.PIPE_TOUCH_RADIUS:
@@ -656,7 +972,22 @@ func _refresh_trade(id: int) -> void:
 			var pipe_cost := session.market_work_cost()
 			if session.tokens >= pipe_cost * TradeRules.SUBUNITS_PER_TOKEN:
 				available.append("P · Поставить трубу · %d жет." % pipe_cost)
-	var goal := "Мелководье · наберите воду"
+	var goal := "Западный спуск: наберите воду у самой кромки"
+	var shore_guidance := ""
+	if Session.ShoreIntake.on_approach(pos) and session.trade_can_fill(player):
+		match StringName(shore.reason):
+			Session.ShoreIntake.RESULT_DRY:
+				shore_guidance = "Здесь сухо. Спуститесь до самой воды"
+			Session.ShoreIntake.RESULT_POSITION:
+				shore_guidance = "К океану: идите между столбиками к мокрому песку"
+			Session.ShoreIntake.RESULT_AIR:
+				shore_guidance = "Сначала встаньте на берег"
+			Session.ShoreIntake.RESULT_ACCESS:
+				shore_guidance = "К воде · спуститесь по свободному песку"
+	var first_bucket_cost := int(TradeRules.TOOL_PRICES[0])
+	var first_bucket_ready := Balance.TradeBase.in_start_base(pos) and session.trade_tool_tier(player) == 0 \
+		and session.tank_level >= int(TradeRules.TOOL_REQUIRED_TANK[0]) \
+		and session.tokens >= first_bucket_cost * TradeRules.SUBUNITS_PER_TOKEN
 	if till_full and can_collect:
 		goal = "Касса · заберите выручку, чтобы освободить место"
 	elif can_sell:
@@ -665,6 +996,8 @@ func _refresh_trade(id: int) -> void:
 		goal = "Бак · перелейте воду"
 	elif can_collect:
 		goal = "Касса · заберите выручку"
+	elif first_bucket_ready:
+		goal = "Мастерская · купи ведро за %d жет." % first_bucket_cost
 	elif not ocean_can_draw:
 		goal = "Мировой океан осушён"
 	var kit := session.trade_scoop_kit(player)
@@ -710,22 +1043,39 @@ func _refresh_trade(id: int) -> void:
 		hint_lines.append("%s · H: отказаться" % gift_prompt)
 	if near_register and till_full:
 		hint_lines.append("В кассе нет места для оплаты")
-	if available.is_empty() and hint_lines.is_empty() and near_register and shortage > 0:
+	if available.is_empty() and hint_lines.is_empty() and near_register and shortage > 0 and not first_bucket_ready:
 		hint_lines.append("Недостающий объём указан в заказе")
 	if available.is_empty() and hint_lines.is_empty() and pos.length_squared() > 36.0:
 		var note := _island_observation(pos)
 		if not note.is_empty():
 			hint_lines.append(note)
+	if not shore_guidance.is_empty() and available.is_empty():
+		if hint_lines.is_empty():
+			goal = shore_guidance
+		else:
+			hint_lines.insert(0, shore_guidance)
+	# Do not cover a selected side activity or replace real contextual keycaps.
+	var intro := {}
+	if activity_text.is_empty():
+		intro = _first_shift.guide(session, player, pos, Vector2(-sin(yaw), -cos(yaw)), can_fill, can_sell, can_pour, till_full)
+	if not intro.is_empty():
+		activity_text = String(intro.line)
+		# The route is visible in the small card. Leave the crosshair clear;
+		# special local warnings and valid E/F prompts retain priority.
+		if shore_guidance.is_empty():
+			goal = ""
 	var actionable := gift_available or photo_can_join or not available.is_empty()
 	trade_hud.apply_state({
 		"buyer": buyer,
 		"activity_text": activity_text,
+		"activity_title": intro.get("title", "ДЕЛА НА ОСТРОВЕ"),
+		"intro_stage": intro.get("stage", ""),
 		"quote": _volume(quote) if quote > 0 else "",
 		"price": price_line,
 		"shortage": "В баке не хватает %s" % _volume(shortage) if quote > 0 and shortage > 0 else "",
 		"target": "Цель: %s км³" % _group_integer(OceanVolume.TOTAL_KM3),
 		"extracted": _ocean_drawn(session.ocean_used_km3, session.ocean_used_ml),
-		"vessel": item,
+		"vessel": "Карманный компас" if session.trade_holding_compass(player) else item,
 		"cargo": "%s / %s" % [_volume(filled), _volume(max_load)],
 		"tank": "%s / %s" % [_volume(session.tank_units), _volume(tank_max)],
 		"tank_ratio": float(session.tank_units) / maxf(1.0, tank_max),
@@ -735,79 +1085,222 @@ func _refresh_trade(id: int) -> void:
 		"prompt": goal if available.is_empty() and hint_lines.is_empty() else "  /  ".join(available),
 		"hint": "\n".join(hint_lines),
 		"actionable": actionable,
+		"photo_clear_center": photo_pending,
 	})
+	_render_handbar(player)
 	crosshair.modulate = Color("#ffdf9a") if actionable else Color("#fafffa")
+
+func _render_handbar(seat:int)->void:
+	trade_hud.apply_hotbar(session.hand_slots(seat),session.hand_active_slot(seat),session.trade_tool_tier(seat),_hotbar_heading if _compass_held else "")
+
+func _on_compass_readout(line:String)->void:
+	if not trade_active or not _compass_held or _hotbar_heading==line:return
+	_hotbar_heading=line
+	_render_handbar(session.slot(multiplayer.get_unique_id()))
+
+func _tick_compass(pos:Vector2,delta:float)->void:
+	if not _compass_held or _trade_modal_open():return
+	_compass_scan_delay-=delta
+	if _compass_scan_delay>0:return
+	_compass_scan_delay=.20
+	var target:=_compass_targets.resolve(session,session.slot(multiplayer.get_unique_id()),pos)
+	if target.is_empty():
+		pocket_compass.clear_target()
+		return
+	pocket_compass.set_target(target.waypoint,target.title,target.distance)
 
 func _physics_process(delta: float) -> void:
 	var x := int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A))
 	var z := int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W))
 	var direction := Vector2(x, z)
 	if trade_active:
-		direction = direction.rotated(-yaw) if not trade_shop.visible and not session_panel_open and not scientist_open and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Vector2.ZERO
+		direction = direction.rotated(-yaw) if not _trade_modal_open() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Vector2.ZERO
+	elif game_settings.visible:
+		direction = Vector2.ZERO
 	session.move_local(direction, delta)
 	if trade_active and session.positions.has(multiplayer.get_unique_id()):
+		_day_lighting.update(trade_island,main_sun,session.visual_day_ms(),session.thirst_weather,delta)
 		trade_island.observe_market_buffer(session.market_pipe_ready_ml, session.served_count)
 		var pos: Vector2 = session.positions[multiplayer.get_unique_id()]
-		view_camera.position = view_camera.position.lerp(Vector3(pos.x, 1.65 + OpenMap.foot_y(pos), pos.y), 1.0 - exp(-24.0 * delta))
+		view_camera.position = view_camera.position.lerp(Vector3(pos.x, 1.65 + session.actor_foot_y(multiplayer.get_unique_id()), pos.y), 1.0 - exp(-24.0 * delta))
 		view_camera.rotation = Vector3(pitch, yaw, 0.0)
+		_tick_compass(pos,delta)
+	_drive_postcard(delta)
+	_update_remote_crew_pose(delta)
+	_refresh_trade_modal_display()
+	_refresh_trade_session_strip()
 
+func _update_remote_crew_pose(delta: float) -> void:
 	for id in deckhands:
 		if session.positions.has(id):
 			var remote: Vector2 = session.positions[id]
-			deckhands[id].follow(Vector3(remote.x, OpenMap.foot_y(remote), remote.y), delta)
-	trade_hud.set_modal_open(not trade_active or trade_shop.visible or session_panel_open or scientist_open)
-	crosshair.visible = trade_active and not trade_shop.visible and not session_panel_open and not scientist_open and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	_refresh_trade_session_strip()
+			deckhands[id].follow(Vector3(remote.x,session.actor_foot_y(id),remote.y),delta,
+				session.actor_airborne(id),Session.OpenMap.foot_y)
 
-func _is_fullscreen() -> bool:
-	return get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+func _postcard_site_here() -> int:
+	if not session.postcard_is_available():
+		return -1
+	var id := multiplayer.get_unique_id()
+	return Postcard.marker_near(session.positions.get(id, Vector2.INF))
 
-func _apply_display_preferences() -> void:
-	if DisplayServer.get_name() == "headless":
+func _stop_postcard() -> void:
+	if _postcard_shutter_down:
+		session.postcard_release_local()
+	_postcard_shutter_down = false
+	_postcard_pulse_elapsed = 0.0
+
+func _drive_postcard(delta: float) -> void:
+	var enabled := session.postcard_is_available() and trade_active and not lobby.visible and not _trade_modal_open()
+	var site := _postcard_site_here() if enabled else -1
+	var mask := session.postcard_mask()
+	if site < 0 or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or Postcard.has_shot(mask, site):
+		_stop_postcard()
+	var lens := {}
+	if site >= 0:
+		var look := -view_camera.global_basis.z
+		lens = Postcard.focus(site, view_camera.global_position, look)
+		var framed_subject: Vector3 = lens.get("target", Vector3.INF)
+		if framed_subject.is_finite() and not view_camera.is_position_behind(framed_subject):
+			lens["screen_target"] = view_camera.unproject_position(framed_subject)
+		if _postcard_shutter_down:
+			_postcard_pulse_elapsed += delta
+			if _postcard_pulse_elapsed >= 0.095:
+				_postcard_pulse_elapsed = 0.0
+				# Preview may be smoothed; authority samples unsmoothed X/Z and feet.
+				session.postcard_sample_local(site, look)
+	postcard_hud.present(enabled, site, session.postcard_mask(), lens,
+		_postcard_shutter_down, session.postcard_progress_local(site))
+	trade_hud.set_viewfinder_visible(postcard_hud.visible)
+
+func _exit_tree() -> void:
+	if _handles_system_close:
+		get_window().close_requested.disconnect(_on_game_window_close)
+		get_tree().auto_accept_quit = _previous_auto_quit
+		_handles_system_close = false
+
+func _on_game_window_close() -> void:
+	if _close_accepted or (is_instance_valid(_exit_warning) and _exit_warning.visible):
 		return
-	var cfg := ConfigFile.new()
-	# The explicit startup flag takes priority over a stored windowed choice.
-	if not _is_fullscreen() and cfg.load(DISPLAY_PREFS) == OK and bool(cfg.get_value("display", "fullscreen", false)):
-		_set_fullscreen(true)
-	lobby.set_fullscreen_label(_is_fullscreen())
+	# Don't call Session.close here: it tears down the world even if a save fails.
+	# Guests and the menu have no store; the host saves before nodes are torn down.
+	if session.store != null and not session._save_session_world():
+		if not is_instance_valid(_exit_warning):
+			_exit_warning = AcceptDialog.new()
+			_exit_warning.title = "Остров не сохранён"
+			_exit_warning.dialog_text = "Не удалось записать последнее сохранение. Можно вернуться в игру и попробовать ещё раз."
+			_exit_warning.ok_button_text = "Вернуться в игру"
+			_exit_warning.exclusive = true
+			_exit_warning.add_button("Выйти без сохранения", false, &"discard")
+			_exit_warning.custom_action.connect(func(action: StringName) -> void:
+				if action == &"discard":
+					_close_accepted = true
+					get_tree().quit())
+			_exit_warning.visibility_changed.connect(func() -> void:
+				if not _exit_warning.visible and not _close_accepted:
+					Input.mouse_mode = _pre_exit_mouse_mode)
+			add_child(_exit_warning)
+		_pre_exit_mouse_mode = Input.mouse_mode
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_exit_warning.popup_centered()
+		_exit_warning.get_ok_button().grab_focus()
+		return
+	_close_accepted = true
+	get_tree().quit()
 
-func _set_fullscreen(enabled: bool) -> void:
-	var win := get_window()
-	if enabled:
-		if not _is_fullscreen():
-			_windowed_size = win.size
-		win.mode = Window.MODE_FULLSCREEN
-	else:
-		win.mode = Window.MODE_WINDOWED
-		if _windowed_size != Vector2i.ZERO:
-			win.set_deferred("size", _windowed_size)
-	lobby.set_fullscreen_label(enabled)
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_instance_valid(session):
+		_stop_postcard()
+
+func _setup_game_settings() -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = 10
+	add_child(overlay)
+	overlay.add_child(game_settings)
+	game_settings.display_changed.connect(lobby.set_fullscreen_label)
+	lobby.set_fullscreen_label(game_settings.fullscreen_active())
+	game_settings.opened.connect(func() -> void:
+		_stop_postcard()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		session.move_local(Vector2.ZERO, 0.05)
+		_refresh_trade_modal_display())
+	game_settings.closed.connect(func() -> void:
+		if trade_active and not lobby.visible and not _trade_modal_open():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_refresh_trade_modal_display())
 
 func _toggle_fullscreen() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	var enabled := not _is_fullscreen()
-	_set_fullscreen(enabled)
-	var cfg := ConfigFile.new()
-	cfg.set_value("display", "fullscreen", enabled)
-	cfg.save(DISPLAY_PREFS)
+	game_settings.toggle_fullscreen()
 
 func _input(event: InputEvent) -> void:
+	if game_settings.visible:
+		if event is InputEventKey and event.pressed:
+			if not event.echo and event.physical_keycode in [KEY_ESCAPE, KEY_F11]:
+				if event.physical_keycode == KEY_ESCAPE:
+					game_settings.escape()
+				else:
+					game_settings.toggle_fullscreen()
+				get_viewport().set_input_as_handled()
+			elif event.physical_keycode == KEY_TAB:
+				game_settings.cycle_tab(event.shift_pressed)
+				get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.physical_keycode == KEY_C:
+		if not event.pressed and _postcard_shutter_down:
+			_stop_postcard()
+			get_viewport().set_input_as_handled()
+			return
+		var site := _postcard_site_here()
+		if event.pressed and not event.echo and trade_active and not lobby.visible and not _trade_modal_open() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and site >= 0 and not Postcard.has_shot(session.postcard_mask(), site):
+			_postcard_shutter_down = true
+			_postcard_pulse_elapsed = 0.10
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
 		get_viewport().set_input_as_handled()
 		_toggle_fullscreen()
+		return
+	# Space is also UI accept: only take it before GUI dispatch in captured play.
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
+		if trade_active and not lobby.visible and not _trade_modal_open() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			session.jump_local()
+			get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not trade_active or trade_shop.visible or session_panel_open or scientist_open:
+	if not trade_active or _trade_modal_open():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw = wrapf(yaw - event.relative.x * 0.0025, -PI, PI)
-		pitch = clampf(pitch - event.relative.y * 0.0025, -1.35, 1.35)
+		yaw = wrapf(yaw - event.relative.x * game_settings.mouse_radians(), -PI, PI)
+		pitch = clampf(pitch - event.relative.y * game_settings.mouse_radians(), -1.35, 1.35)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
+# Return whether this event belongs to the hotbar. UI/menu/typing stays with
+# Godot. Empty-slot and busy notices do not invent a local inventory state.
+func _dispatch_hand_key(event:InputEventKey,captured:bool)->bool:
+	var wanted:=HandInput.index_for(event)
+	if wanted<0 or not captured or not trade_active or lobby.visible or _trade_modal_open():return false
+	if is_instance_valid(_exit_warning) and _exit_warning.visible:return false
+	if trade_vessel.hand_action_busy() or _postcard_shutter_down:
+		_show_session_status("Сначала закончите текущее действие.")
+		return true
+	var seat:=session.slot(multiplayer.get_unique_id())
+	# Never discard the last key of a burst based on a guest's not-yet-updated replica.
+	# Session ignores a genuinely unchanged selection without publishing a revision.
+	if wanted>0:
+		var list:=session.hand_slots(seat)
+		if list[wanted-1]==0:
+			_show_session_status("Ячейка %d пуста. Назначьте предмет в мастерской." % wanted)
+			return true
+		if int(session.cargo[seat])>0 and int(list[wanted-1])!=1+session.trade_scoop_kit(seat):
+			_show_session_status("Сначала перелейте воду из текущей ёмкости.")
+			return true
+	session.hand_slot_local(wanted)
+	return true
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if game_settings.visible or plot_panel.visible:
 		return
 	if scientist_open:
 		if event.physical_keycode == KEY_ESCAPE:
@@ -827,14 +1320,29 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if session_panel_open else Input.MOUSE_MODE_CAPTURED
 			_refresh_trade_session_strip()
 			if session_panel_open:
-				leave.grab_focus()
+				pause_settings.grab_focus()
 			else:
+				pause_settings.release_focus()
 				leave.release_focus()
 			get_viewport().set_input_as_handled()
 			return
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			return
+		if _dispatch_hand_key(event, Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
+			get_viewport().set_input_as_handled()
+			return
 		var pos: Vector2 = session.positions.get(multiplayer.get_unique_id(), Vector2.INF)
+		if event.physical_keycode == KEY_E:
+			var id := session.lot_near(pos)
+			if id >= 0:
+				# The designated sign owns E, even if a fresh quote is not yet available.
+				get_viewport().set_input_as_handled()
+				var current := _plot_quote_here(id)
+				if current.is_empty() or not bool(current.in_range):
+					_show_session_status("План участка пока недоступен.")
+				else:
+					plot_panel.open_quote(current)
+				return
 		if event.physical_keycode == KEY_T and _near(pos, Balance.TRADE_REGISTER):
 			_open_scientist()
 			get_viewport().set_input_as_handled()
@@ -875,11 +1383,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		if event.physical_keycode == KEY_L and _near(pos, Tourism.AD_TERMINAL_SITE, Tourism.AD_TERMINAL_RADIUS):
 			trade_shop.open_laptop()
+			if trade_shop.visible:
+				trade_island.set_harbor_work_surface(&"laptop")
 			get_viewport().set_input_as_handled()
 			return
-		if event.physical_keycode == KEY_E and _near(pos, Balance.SHOP):
+		if event.physical_keycode == KEY_E and _near(pos, Balance.TRADE_SHOP):
 			trade_shop.show_shop()
+			if trade_shop.visible:
+				trade_island.set_harbor_work_surface(&"workshop")
 			get_viewport().set_input_as_handled()
 			return
+	if not trade_active and event.physical_keycode == KEY_ESCAPE:
+		game_settings.open()
+		get_viewport().set_input_as_handled()
+		return
 	if event.physical_keycode in [KEY_E, KEY_F]:
 		session.interact_local(event.physical_keycode == KEY_F)

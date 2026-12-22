@@ -93,7 +93,7 @@ func _check_north(biome: Node3D) -> void:
 	print("NORTH BIOMES ", stats)
 
 func _run() -> void:
-	_require(Session.PROTOCOL == 22, "island cosmetics unchanged network protocol")
+	_require(Session.PROTOCOL == 24, "island cosmetics unchanged network protocol")
 	_walk_corridor()
 	for at: Vector2 in [Vector2(-32,48), Vector2(0,49), Vector2(36,46), Vector2(-8,100),
 			Session.DRINK_AT, Session.Balance.TRADE_TANK, Session.Balance.TRADE_REGISTER, Session.Balance.SHOP]:

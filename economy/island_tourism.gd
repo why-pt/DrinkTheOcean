@@ -3,7 +3,7 @@ extends RefCounted
 ## progression rules, not tokens, session state, tides or customer spawning.
 const KEYS := ["port", "beach", "cabins"]
 const MAX_RANK := 10
-const AD_TERMINAL_SITE := Vector2(1.02, 1.80)
+const AD_TERMINAL_SITE := preload("res://gameplay/trade_base_layout.gd").LAPTOP
 const AD_TERMINAL_RADIUS := 1.10
 const MAX_BONUS_PERCENT := 160
 const PORT_PRICES := [8, 24, 55, 95, 155, 240, 365, 530, 770, 1110]

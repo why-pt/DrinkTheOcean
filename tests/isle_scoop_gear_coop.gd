@@ -36,7 +36,7 @@ func _near(s: Session, guest: Session, point: Vector2) -> void:
 	_require(await _wait_until(func(): return guest.positions.has(id) and Vector2(guest.positions[id]).distance_to(point) < 0.1), "peer moved to %s" % point)
 
 func _run() -> void:
-	_require(Session.PROTOCOL == 22 and Session.WorldStore.CURRENT_VERSION == 19, "protocol 22/schema 19")
+	_require(Session.PROTOCOL == 24 and Session.WorldStore.CURRENT_VERSION == 21, "protocol 24/schema 21")
 	var host := Session.new()
 	host.name = "Session"
 	root.add_child(host)
@@ -217,7 +217,7 @@ func _compat_load(host: Session, old_store: Session.WorldStore, baseline: Dictio
 	raw.merge({"version":16,"revision":7,"tokens":37*Token,"tank_units":9750,"buckets":[false,true],
 		"trade_tool_tiers":[0,3],"tank_level":1,"cargo":[0,16750],"survey_mask":5,"courier_done":2,
 		"tourism":{"port":4,"beach":3,"cabins":2},"resort":{"roads":2,"power":1,"services":1},"resort_credits":47},true)
-	var file := FileAccess.open(old_store._path(1), FileAccess.WRITE)
+	var file := FileAccess.open(old_store._legacy_path(1), FileAccess.WRITE)
 	_require(file != null,"write v16 fixture")
 	if file == null:
 		return

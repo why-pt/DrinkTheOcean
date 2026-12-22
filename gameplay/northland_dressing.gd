@@ -2,6 +2,7 @@ extends Node3D
 ## Cosmetic district landmarks: no interaction, blockers or new save state.
 const Map = preload("res://gameplay/open_map.gd")
 const Palms = preload("res://gameplay/coast_palms.gd")
+const BuildLots = preload("res://economy/isle_build_lots.gd")
 const ZONES := [
 	[Vector2(-30, 48), "Ветровой кряж", Color("#ba7460")],
 	[Vector2(1, 49), "Зелёная низина", Color("#7a9c5e")],
@@ -35,7 +36,7 @@ func _ready() -> void:
 			var a := TAU * float(j) / (8.0 if i == 1 else 4.0)
 			var radius := rng.randf_range(3.0, 7.5)
 			var plant_at := at + Vector2(cos(a), sin(a)) * radius
-			if Map.walkable(plant_at) and Map.coast_distance(plant_at) < -1.0:
+			if not BuildLots.in_reserved_footprint(plant_at, 2.4) and Map.walkable(plant_at) and Map.coast_distance(plant_at) < -1.0:
 				trees.add_palm(_ground(plant_at), 603 + i * 85 + j * 7)
 	_sign(Vector2(-9.8, 22.8), "Тропа на север ↑", Color("#668b72"))
 

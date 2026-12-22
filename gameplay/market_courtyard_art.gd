@@ -4,6 +4,7 @@ extends Node3D
 const ROOT_NAME := &"MarketCourtyard"
 const SOURCE := "res://gameplay/market_courtyard_art.gd"
 const Map = preload("res://gameplay/open_map.gd")
+const TradeBase = preload("res://gameplay/trade_base_layout.gd")
 const Surfaces = preload("res://gameplay/coast_surfaces.gd")
 const WEAR_COLOR := Color("#a98259")
 const STENCIL := Color("#d0af81")
@@ -55,18 +56,18 @@ func _rebuild_tier() -> void:
 		mat_finish.set_shader_parameter("age", 0.63)
 		for i in rows:
 			var z := 1.70 - float(i) * 0.132
-			var at := Vector2(sin(float(i)*3.2)*0.012, z)
+			var at := Vector2(sin(float(i)*3.2)*0.012, z) + TradeBase.WORKSHOP_SHIFT
 			var piece := _box(_tier, board_size, _at(at, 0.019), mat_finish)
 			piece.name = "EntranceSlat%d" % i
 			piece.rotation.y = 0.012 * sin(float(i) * 4.8)
 		if _level == 2:
-			var bundle := _wood_bundle(Vector2(-1.22, 3.40), wood)
+			var bundle := _wood_bundle(Vector2(-1.22, 3.40) + TradeBase.WORKSHOP_SHIFT, wood)
 			bundle.name = &"SupplyCrate"
 			bundle.rotation.y = 0.21
-	_basket(Vector2(-1.45 if _level == 2 else -1.32, 3.63 if _level == 2 else 3.45), 0.12)
+	_basket(Vector2(-1.45 if _level == 2 else -1.32, 3.63 if _level == 2 else 3.45) + TradeBase.WORKSHOP_SHIFT, 0.12)
 
 func _worn_sand() -> void:
-	var at := Vector2(-0.02, 1.34)
+	var at := Vector2(-0.02, 1.34) + TradeBase.WORKSHOP_SHIFT
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	mesh.set_smooth_group(0)
@@ -97,7 +98,7 @@ func _queue_edge() -> void:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in 3:
-		var center := Vector2(3.50 + i * 0.022, -1.87 - i * 0.245)
+		var center := TradeBase.QUEUE_HEAD + Vector2(-.42, .24) + TradeBase.QUEUE_STEP * (float(i) * .27)
 		for flake in 3:
 			var p := center + Vector2(float(flake) * 0.035 - 0.035, sin(float(flake+i))*0.009)
 			var a := _at(p + Vector2(-0.022,-0.012), 0.0125)

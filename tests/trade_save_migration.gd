@@ -12,7 +12,8 @@ func _require(condition: bool, label: String) -> void:
 		failures.append(label)
 
 func _write(store: RefCounted, copy: int, state: Dictionary) -> void:
-	var file := FileAccess.open(store._path(copy), FileAccess.WRITE)
+	var target: String = store._legacy_path(copy) if int(state.version)<21 else (store._v21_path(copy) if int(state.version)==21 else store._path(copy))
+	var file := FileAccess.open(target, FileAccess.WRITE)
 	file.store_var(state)
 	file.close()
 
@@ -52,12 +53,15 @@ func _run() -> void:
 	_write(store, 1, old)
 	var session := Session.new()
 	root.add_child(session)
-	session.open(true, "127.0.0.1", 35477, store, true)
+	var port := int(OS.get_environment("GAME_TEST_PORT")) if OS.has_environment("GAME_TEST_PORT") else 36000 + OS.get_process_id() % 8000
+	session.open(true, "127.0.0.1", port, store, true)
 	_require(session.peer != null and session.water == 419000 and session.tokens == 420000 and session.register_tokens == 400000 and session.served_count == 90, "session resumes old trade")
 	if session.peer:
+		var retreat:=session.trade_sea_drawdown_m()
+		_require(absf(retreat-Session.SeaLevel.drawdown_m(0,81000))<.000001 and retreat>0.0, "legacy migrated volume drives coast without new save field")
 		session.close("")
 		loaded = store.load_latest(1000)
-		_require(loaded.version == 19 and loaded.survey_mask == 0 and loaded.courier_done == 0 and loaded.market.stall == 0 and loaded.market.route == -1 and loaded.trade_tool_tiers == [0, 1] and loaded.revision == 9 and loaded.register_tokens == 400000 and loaded.water == 419000 and loaded.ocean_used_ml == 81000, "revision preserved and no double conversion after save")
+		_require(loaded.version == 22 and loaded.hand_layout == PackedByteArray([1,1,0,0,0,0,1,1,0,0,0,0]) and loaded.plot_lots == [0,0,0] and loaded.survey_mask == 0 and loaded.courier_done == 0 and loaded.market.stall == 0 and loaded.market.route == -1 and loaded.trade_tool_tiers == [0, 1] and loaded.revision == 9 and loaded.register_tokens == 400000 and loaded.water == 419000 and loaded.ocean_used_ml == 81000, "revision preserved and no double conversion after save")
 	for i in 2:
 		DirAccess.remove_absolute(store._path(i))
 	if failures.is_empty():

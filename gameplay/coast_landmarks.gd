@@ -4,8 +4,13 @@ extends Node3D
 const PathCairn = preload("res://gameplay/coast_path_art.gd")
 const FarIslands = preload("res://gameplay/coast_far_islands.gd")
 
+var _far_islands := FarIslands.new()
+
+func set_far_day_grade(daylight: float, haze: Color) -> void:
+	_far_islands.set_day_grade(daylight,haze)
+
 func _ready() -> void:
-	add_child(FarIslands.new())
+	add_child(_far_islands)
 
 	var rock := _material("#998a73")
 	var pale_rock := _material("#b1a38b")

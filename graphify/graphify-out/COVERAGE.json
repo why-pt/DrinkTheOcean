@@ -1,0 +1,708 @@
+{
+  "graphify_version": "0.9.132",
+  "gd_parser_version": "0.10.0",
+  "project_version": "0.2.0-preview.11",
+  "gd_files": 283,
+  "gd_files_with_parse_errors": [
+    {
+      "file": "economy/buyer_arrival_rules.gd",
+      "lines": [
+        19,
+        19,
+        50
+      ]
+    },
+    {
+      "file": "economy/isle_activities.gd",
+      "lines": [
+        37
+      ]
+    },
+    {
+      "file": "economy/isle_build_lots.gd",
+      "lines": [
+        71
+      ]
+    },
+    {
+      "file": "economy/isle_ferry_cycle.gd",
+      "lines": [
+        142
+      ]
+    },
+    {
+      "file": "economy/isle_infrastructure.gd",
+      "lines": [
+        88
+      ]
+    },
+    {
+      "file": "economy/isle_scoop_gear.gd",
+      "lines": [
+        59
+      ]
+    },
+    {
+      "file": "economy/odd_orders.gd",
+      "lines": [
+        52,
+        55,
+        58
+      ]
+    },
+    {
+      "file": "economy/resident_market_demand.gd",
+      "lines": [
+        65,
+        71,
+        74,
+        77,
+        108,
+        110,
+        112,
+        159
+      ]
+    },
+    {
+      "file": "gameplay/buyer_gait.gd",
+      "lines": [
+        74
+      ]
+    },
+    {
+      "file": "gameplay/buyer_gift_fx.gd",
+      "lines": [
+        17,
+        136
+      ]
+    },
+    {
+      "file": "gameplay/buyer_walk_route.gd",
+      "lines": [
+        15
+      ]
+    },
+    {
+      "file": "gameplay/checkout_display.gd",
+      "lines": [
+        37
+      ]
+    },
+    {
+      "file": "gameplay/checkout_dressing.gd",
+      "lines": [
+        448,
+        789
+      ]
+    },
+    {
+      "file": "gameplay/coast_dock_details.gd",
+      "lines": [
+        52
+      ]
+    },
+    {
+      "file": "gameplay/coast_landmarks.gd",
+      "lines": [
+        49,
+        61
+      ]
+    },
+    {
+      "file": "gameplay/coast_palms.gd",
+      "lines": [
+        208,
+        208,
+        208,
+        208
+      ]
+    },
+    {
+      "file": "gameplay/coast_shrubs.gd",
+      "lines": [
+        232,
+        232,
+        232,
+        232
+      ]
+    },
+    {
+      "file": "gameplay/coast_skiff.gd",
+      "lines": [
+        272,
+        272
+      ]
+    },
+    {
+      "file": "gameplay/coast_workbench_props.gd",
+      "lines": [
+        64,
+        125
+      ]
+    },
+    {
+      "file": "gameplay/compass_targets.gd",
+      "lines": [
+        59,
+        59,
+        61,
+        65,
+        65,
+        65,
+        69,
+        71,
+        78,
+        84,
+        97,
+        101,
+        108,
+        126
+      ]
+    },
+    {
+      "file": "gameplay/crew_hands.gd",
+      "lines": [
+        53,
+        53,
+        53,
+        53,
+        145,
+        148
+      ]
+    },
+    {
+      "file": "gameplay/hand_item_art.gd",
+      "lines": [
+        25,
+        30
+      ]
+    },
+    {
+      "file": "gameplay/harbor_arrival_art.gd",
+      "lines": [
+        242
+      ]
+    },
+    {
+      "file": "gameplay/harbor_arrival_layout.gd",
+      "lines": [
+        34,
+        34
+      ]
+    },
+    {
+      "file": "gameplay/harbor_canvas.gd",
+      "lines": []
+    },
+    {
+      "file": "gameplay/island_events.gd",
+      "lines": [
+        65,
+        69,
+        73
+      ]
+    },
+    {
+      "file": "gameplay/island_ferry_art.gd",
+      "lines": [
+        123,
+        313,
+        340,
+        347,
+        359
+      ]
+    },
+    {
+      "file": "gameplay/island_lobby_v2.gd",
+      "lines": [
+        388
+      ]
+    },
+    {
+      "file": "gameplay/island_region_logic.gd",
+      "lines": [
+        73,
+        78
+      ]
+    },
+    {
+      "file": "gameplay/isle_attraction_art.gd",
+      "lines": [
+        283,
+        349
+      ]
+    },
+    {
+      "file": "gameplay/isle_day_lighting.gd",
+      "lines": [
+        16,
+        74
+      ]
+    },
+    {
+      "file": "gameplay/isle_dense_grass.gd",
+      "lines": [
+        77
+      ]
+    },
+    {
+      "file": "gameplay/isle_dune_outpost.gd",
+      "lines": [
+        114
+      ]
+    },
+    {
+      "file": "gameplay/isle_game_settings.gd",
+      "lines": [
+        81,
+        82,
+        104
+      ]
+    },
+    {
+      "file": "gameplay/isle_housing_layout.gd",
+      "lines": [
+        24
+      ]
+    },
+    {
+      "file": "gameplay/isle_odd_order_art.gd",
+      "lines": [
+        183,
+        211
+      ]
+    },
+    {
+      "file": "gameplay/isle_promo_laptop.gd",
+      "lines": [
+        141
+      ]
+    },
+    {
+      "file": "gameplay/isle_resident_walkers.gd",
+      "lines": [
+        64,
+        157,
+        158,
+        159
+      ]
+    },
+    {
+      "file": "gameplay/isle_resort_works.gd",
+      "lines": [
+        301
+      ]
+    },
+    {
+      "file": "gameplay/isle_settings_panel.gd",
+      "lines": [
+        151,
+        193,
+        194,
+        445,
+        480
+      ]
+    },
+    {
+      "file": "gameplay/isle_tourism_shore.gd",
+      "lines": [
+        79,
+        80,
+        80,
+        81,
+        82,
+        227,
+        262
+      ]
+    },
+    {
+      "file": "gameplay/isle_trail_cart.gd",
+      "lines": [
+        120
+      ]
+    },
+    {
+      "file": "gameplay/isle_trails.gd",
+      "lines": [
+        11
+      ]
+    },
+    {
+      "file": "gameplay/isle_wayfinding.gd",
+      "lines": [
+        93
+      ]
+    },
+    {
+      "file": "gameplay/isle_waymarks.gd",
+      "lines": [
+        137
+      ]
+    },
+    {
+      "file": "gameplay/isle_west_ring.gd",
+      "lines": []
+    },
+    {
+      "file": "gameplay/main.gd",
+      "lines": [
+        372,
+        749,
+        752,
+        762,
+        764,
+        867,
+        868,
+        869,
+        870,
+        979,
+        981,
+        983,
+        985
+      ]
+    },
+    {
+      "file": "gameplay/market_promo_art.gd",
+      "lines": [
+        134
+      ]
+    },
+    {
+      "file": "gameplay/open_event_visuals.gd",
+      "lines": [
+        29
+      ]
+    },
+    {
+      "file": "gameplay/open_landmark_dressing.gd",
+      "lines": [
+        23,
+        23,
+        23
+      ]
+    },
+    {
+      "file": "gameplay/plot_building_art.gd",
+      "lines": [
+        54,
+        56,
+        58,
+        94
+      ]
+    },
+    {
+      "file": "gameplay/postcard_island_markers.gd",
+      "lines": [
+        137
+      ]
+    },
+    {
+      "file": "gameplay/resort_obstacles.gd",
+      "lines": [
+        38
+      ]
+    },
+    {
+      "file": "gameplay/scientist_meter.gd",
+      "lines": [
+        124,
+        124
+      ]
+    },
+    {
+      "file": "gameplay/shore_reveals.gd",
+      "lines": [
+        105
+      ]
+    },
+    {
+      "file": "gameplay/tank_dressing.gd",
+      "lines": [
+        257,
+        264,
+        283,
+        295
+      ]
+    },
+    {
+      "file": "gameplay/trade_avatar.gd",
+      "lines": [
+        60,
+        70
+      ]
+    },
+    {
+      "file": "gameplay/trade_hud_v2.gd",
+      "lines": [
+        179,
+        286,
+        292,
+        313,
+        313
+      ]
+    },
+    {
+      "file": "gameplay/trade_island.gd",
+      "lines": [
+        303,
+        303,
+        303,
+        303,
+        303,
+        303,
+        470,
+        858,
+        858,
+        859,
+        859,
+        859,
+        860,
+        860,
+        860,
+        973,
+        973
+      ]
+    },
+    {
+      "file": "gameplay/trade_shop.gd",
+      "lines": [
+        411,
+        575,
+        575
+      ]
+    },
+    {
+      "file": "gameplay/trade_vessel.gd",
+      "lines": [
+        605,
+        667
+      ]
+    },
+    {
+      "file": "gameplay/village_stop.gd",
+      "lines": [
+        241,
+        241,
+        249,
+        268
+      ]
+    },
+    {
+      "file": "gameplay/workshop_dressing.gd",
+      "lines": [
+        206,
+        206
+      ]
+    },
+    {
+      "file": "gameplay/workshop_v2.gd",
+      "lines": [
+        492
+      ]
+    },
+    {
+      "file": "network/session.gd",
+      "lines": [
+        233,
+        233,
+        233,
+        731,
+        989,
+        996,
+        1002,
+        1012,
+        1710,
+        2109,
+        2332
+      ]
+    },
+    {
+      "file": "saves/world_catalog.gd",
+      "lines": [
+        14
+      ]
+    },
+    {
+      "file": "saves/world_store.gd",
+      "lines": [
+        102,
+        249,
+        276
+      ]
+    },
+    {
+      "file": "tests/ebb_network.gd",
+      "lines": [
+        19
+      ]
+    },
+    {
+      "file": "tests/ferry_harbor_integrated_qa.gd",
+      "lines": [
+        73
+      ]
+    },
+    {
+      "file": "tests/full_progression_coop.gd",
+      "lines": [
+        47
+      ]
+    },
+    {
+      "file": "tests/hand_rapid_main_keys.gd",
+      "lines": [
+        16,
+        16
+      ]
+    },
+    {
+      "file": "tests/hand_save_upgrade.gd",
+      "lines": [
+        54
+      ]
+    },
+    {
+      "file": "tests/island_hud_main.gd",
+      "lines": [
+        23,
+        65,
+        73
+      ]
+    },
+    {
+      "file": "tests/isle_photo_postcard_coop.gd",
+      "lines": [
+        25,
+        30
+      ]
+    },
+    {
+      "file": "tests/isle_scoop_gear_coop.gd",
+      "lines": [
+        112
+      ]
+    },
+    {
+      "file": "tests/mainland_wayfinding_integration.gd",
+      "lines": [
+        38
+      ]
+    },
+    {
+      "file": "tests/qa_cashier_pipe_sequence.gd",
+      "lines": [
+        66
+      ]
+    },
+    {
+      "file": "tests/qa_guest_motion_rejoin.gd",
+      "lines": [
+        88
+      ]
+    },
+    {
+      "file": "tests/qa_merged_postcard_coop.gd",
+      "lines": [
+        25,
+        30
+      ]
+    },
+    {
+      "file": "tests/qa_merged_shore_main.gd",
+      "lines": [
+        35
+      ]
+    },
+    {
+      "file": "tests/remote_crew_action_observer.gd",
+      "lines": [
+        24,
+        24
+      ]
+    },
+    {
+      "file": "tests/remote_crew_shoreline_enet.gd",
+      "lines": [
+        91,
+        167
+      ]
+    },
+    {
+      "file": "tests/remote_crew_two_process.gd",
+      "lines": [
+        90,
+        161,
+        242,
+        258
+      ]
+    },
+    {
+      "file": "tests/resident_market_session.gd",
+      "lines": [
+        41,
+        46
+      ]
+    },
+    {
+      "file": "tests/resort_player_footprints.gd",
+      "lines": [
+        22
+      ]
+    },
+    {
+      "file": "tests/resort_player_walk.gd",
+      "lines": [
+        18
+      ]
+    },
+    {
+      "file": "tests/scientist_pour.gd",
+      "lines": [
+        26
+      ]
+    },
+    {
+      "file": "tests/shore_intake_live_enet.gd",
+      "lines": [
+        52
+      ]
+    },
+    {
+      "file": "tests/shore_intake_live_main.gd",
+      "lines": [
+        35
+      ]
+    },
+    {
+      "file": "tests/trade_jump_input.gd",
+      "lines": [
+        10
+      ]
+    },
+    {
+      "file": "tests/west_ring_route.gd",
+      "lines": [
+        20
+      ]
+    },
+    {
+      "file": "tests/workyard_landmarks.gd",
+      "lines": [
+        25
+      ]
+    }
+  ],
+  "resource_files": 28,
+  "native_code_files": 5,
+  "nodes": 2917,
+  "edges": 7469,
+  "module_nodes": 340,
+  "module_edges": 878,
+  "communities": 154,
+  "unresolved_member_call_occurrences": 9896,
+  "confidence": {
+    "EXTRACTED": 3596,
+    "INFERRED": 3873
+  },
+  "gd_source_hash": "896afab13b5d50f256ea472e00c43940ed7661503bb49106ea5d778fe34e59d2"
+}

@@ -2,12 +2,17 @@ extends Node
 
 signal changed
 signal status(message: String)
+signal resident_market_changed
+signal ferry_changed
 signal buyer_gift_resolved(outcome: int)
 signal tourist_photo_resolved(participants: int)
 signal scientist_pour_resolved(target_ml: int, poured_ml: int, payout_units: int)
+signal lot_result(plot_id: int, ok: bool, message: String)
+signal postcard_notice(message: String)
 
 const START_WATER := 1000
 const DRINK_AT := Vector2(0, -2)
+const ShoreIntake = preload("res://gameplay/shore_intake_geometry.gd")
 const LIMIT := Vector2(5, 3)
 const OpenMap = preload("res://gameplay/open_map.gd")
 const IslandRegions = preload("res://gameplay/island_region_logic.gd")
@@ -19,6 +24,7 @@ const Profile = preload("res://saves/player_profile.gd")
 const TradeRules = preload("res://economy/trade_rules.gd")
 const BuyerEventRules = preload("res://economy/buyer_event_rules.gd")
 const OceanVolume = preload("res://economy/ocean_volume.gd")
+const SeaLevel = preload("res://economy/isle_sea_level.gd")
 const BuyerArrivalRules = preload("res://economy/buyer_arrival_rules.gd")
 const ScientistRules = preload("res://economy/scientist_rules.gd")
 const Growth = preload("res://economy/market_growth.gd")
@@ -29,10 +35,42 @@ const ScoopGear = preload("res://economy/isle_scoop_gear.gd")
 const OddOrders = preload("res://economy/odd_orders.gd")
 const Attractions = preload("res://economy/isle_attractions.gd")
 const ResidentFerry = preload("res://economy/isle_resident_ferry.gd")
+const FerryCycle = preload("res://economy/isle_ferry_cycle.gd")
+const FerryChannel = preload("res://network/ferry_channel.gd")
 const SpicyFood = preload("res://economy/isle_spicy_food.gd")
-const PROTOCOL := 22
-const DOCK_ENTRY_MS := 5500.0
+const BuildLots = preload("res://economy/isle_build_lots.gd")
+const PROTOCOL := 28
+const Hand = preload("res://economy/hand_loadout.gd")
+const HandChannel = preload("res://network/hand_channel.gd")
+const ActorContact = preload("res://gameplay/actor_contact.gd")
+const HarborObstacles = preload("res://gameplay/harbor_obstacles.gd")
+const ResortObstacles = preload("res://gameplay/resort_obstacles.gd")
+const JumpChannel = preload("res://network/jump_channel.gd")
+const DayClockChannel = preload("res://network/day_clock_channel.gd")
+const PlotLotChannel = preload("res://network/plot_lot_channel.gd")
+const Postcard = preload("res://economy/isle_photo_postcard.gd")
+const PostcardChannel = preload("res://network/postcard_channel.gd")
+const POSTCARD_WIRE_KEY := "_postcard_v1"
+const POSTCARD_RX_MIN_MS := 55
+const ResidentDemand = preload("res://economy/resident_market_demand.gd")
+const ResidentRoute = preload("res://gameplay/resident_market_route.gd")
+const ResidentMarketChannel = preload("res://network/resident_market_channel.gd")
+const MARKET_TRACK_OUTBOUND := 1
+const MARKET_TRACK_WAITING := 2
+const MARKET_TRACK_RETURNING := 3
+const MARKET_SLOT_EPS := 0.085
+const MARKET_SYNC_SECONDS := 0.10
+const MARKET_BLOCK_SECONDS := 6.0
+const MARKET_MEAL_DWELL_SECONDS := 2.0
+const MARKET_MEAL_SAMPLE_SECONDS := 0.25
+const TradeBase = Balance.TradeBase
+const BuyerWalk = preload("res://gameplay/buyer_walk_route.gd")
+const MARKET_HOLDING_POINTS := TradeBase.HOLDING_POINTS
+const JUMP_SPEED := 4.9
+const GRAVITY := 14.0
+const DOCK_ENTRY_MS := BuyerWalk.DOCK_TRAVEL_MS
 var survey_mask := 0
+var plot_lots := BuildLots.initial()
 var courier_done := 0
 var courier_remaining_ms := 0
 var odd_orders := OddOrders.initial()
@@ -43,6 +81,10 @@ var residents: Array[int] = []
 var resident_ship_level := 0
 var resident_voyage_ms := 0
 var _resident_ferry_fraction_ms := 0.0
+var ferry_cycle := FerryCycle.start()
+var ferry_settled_recent: Array = []
+var _ferry_channel: Node
+var _ferry_push_ms := 0
 var spicy_stall_level := 0
 var thirst_weather := 0
 var _odd_fraction_ms := 0.0
@@ -103,6 +145,10 @@ var buckets := [false, false]
 var trade_tool_tiers := [0, 0]
 var scoop_masks := [0, 0]
 var scoop_equipped := [0, 0]
+var _hands: Array = [Hand.new(), Hand.new()]
+var _hand_channel: Node
+var _hand_input_serial:=0
+var _hand_guest_serial:=0
 var cargo := [0, 0]
 var pump_built := false
 var pump_elapsed := 0.0
@@ -118,6 +164,35 @@ var booth_users := [-1, -1]
 var booth_time := [0.0, 0.0]
 var water := START_WATER
 var positions := {}
+# Transient, never persisted. Only the host integrates height and velocity.
+var feet_y := {}
+var _vertical_speed := {}
+var _jump_channel: JumpChannel
+var _day_clock: DayClockChannel
+var _plot_lot_channel: PlotLotChannel
+var _postcard_channel: PostcardChannel
+var _postcard := Postcard.initial()
+var _postcard_remote_enabled := false
+var _postcard_rx_ms := [-1000, -1000]
+var _postcard_rx_generation := [-1, -1]
+var _postcard_generation := 0
+var _postcard_ack_site := -1
+var _postcard_ack_ms := 0
+var _postcard_ack_at := -1000
+var _resident_market_channel: ResidentMarketChannel
+var resident_market_tracks := {}
+var resident_market_tickets := {}
+var _resident_demand := ResidentDemand.initial()
+var _resident_jobs := {}
+var _resident_meals := {}
+var _resident_market_position_provider: Callable
+var _resident_market_revision := 0
+var _resident_market_pulse := 0.0
+var _resident_market_scan := 0.0
+var _resident_market_fraction_ms := 0.0
+var _resident_market_food_scan := 0.0
+var _obstacle_key: Array = []
+var _obstacles: Array = []
 var directions := {}
 var last_drink := {}
 var peer: ENetMultiplayerPeer
@@ -127,13 +202,35 @@ var connecting := false
 var connection_time := 0.0
 
 func _ready() -> void:
+	_hand_channel = HandChannel.new()
+	_hand_channel.name = "IslandHands"
+	add_child(_hand_channel)
+	_day_clock = DayClockChannel.new()
+	_day_clock.name = "IslandDayClock"
+	add_child(_day_clock)
+	_day_clock.close_clock()
+	_jump_channel = JumpChannel.new()
+	_jump_channel.name = "IslandJump"
+	add_child(_jump_channel)
+	_plot_lot_channel = PlotLotChannel.new()
+	_plot_lot_channel.name = "IslandBuildLots"
+	add_child(_plot_lot_channel)
+	_postcard_channel = PostcardChannel.new()
+	_postcard_channel.name = "IslandPostcard"
+	add_child(_postcard_channel)
+	_ferry_channel = FerryChannel.new()
+	_ferry_channel.name = "IslandFerry"
+	add_child(_ferry_channel)
+	_resident_market_channel = ResidentMarketChannel.new()
+	_resident_market_channel.name = "IslandResidentMarket"
+	add_child(_resident_market_channel)
 	multiplayer.peer_connected.connect(_joined)
 	multiplayer.peer_disconnected.connect(_left)
 	multiplayer.connected_to_server.connect(_connected)
 	multiplayer.connection_failed.connect(func(): close("Не удалось подключиться. Проверьте адрес, порт и VPN."))
 	multiplayer.server_disconnected.connect(func(): close("Хост завершил сеанс."))
 
-func open(host: bool, address: String, port: int, storage: WorldStore = null, resume := false, start_trade := false) -> void:
+func open(host: bool, address: String, port: int, storage: WorldStore = null, resume := false, start_trade := false, local_room_only := false) -> void:
 	if port < 1 or port > 65535:
 		status.emit("Введите UDP-порт от 1 до 65535.")
 		return
@@ -152,6 +249,8 @@ func open(host: bool, address: String, port: int, storage: WorldStore = null, re
 			return
 	close("")
 	peer = ENetMultiplayerPeer.new()
+	if host and local_room_only:
+		peer.set_bind_ip("127.0.0.1")
 	var err := peer.create_server(port, 1) if host else peer.create_client(address, port)
 	if err != OK:
 		close("Не удалось открыть UDP-порт." if host else "Не удалось создать подключение.")
@@ -185,6 +284,7 @@ func open(host: bool, address: String, port: int, storage: WorldStore = null, re
 		trade_tool_tiers = saved.get("trade_tool_tiers", [int(buckets[0]), int(buckets[1])]) if trade_mode else [0, 0]
 		scoop_masks = saved.get("scoop_masks", [0, 0]) if trade_mode else [0, 0]
 		scoop_equipped = saved.get("scoop_equipped", [0, 0]) if trade_mode else [0, 0]
+		_restore_hands(saved.get("hand_layout"))
 		cargo = saved.get("cargo", [0, 0])
 		tank_units = saved.get("tank_units", 0)
 		tank_level = saved.get("tank_level", 0)
@@ -193,12 +293,16 @@ func open(host: bool, address: String, port: int, storage: WorldStore = null, re
 		resort = saved.get("resort", Infrastructure.initial()) if trade_mode else Infrastructure.initial()
 		resort_credits = int(saved.get("resort_credits", 0)) if trade_mode else 0
 		survey_mask = int(saved.get("survey_mask", 0)) if trade_mode else 0
+		plot_lots = BuildLots.normalize(saved.get("plot_lots"), trade_mode)
+		_postcard = Postcard.initial(saved.get("postcard_mask") if trade_mode else 0)
 		courier_done = int(saved.get("courier_done", 0)) if trade_mode else 0
 		odd_orders = OddOrders.normalize(saved.get("odd_orders", OddOrders.initial())) if trade_mode else OddOrders.initial()
 		attractions = Attractions.normalize(saved.get("attractions", Attractions.initial())) if trade_mode else Attractions.initial()
 		resident_ship_level = ResidentFerry.normalize_level(saved.get("resident_ship_level", 0)) if trade_mode else 0
 		spicy_stall_level = SpicyFood.normalize_level(saved.get("spicy_stall_level", 0)) if trade_mode else 0
 		residents.assign(saved.get("residents", []) if trade_mode else [])
+		ferry_cycle = FerryCycle.recover(saved.get("ferry_state"), residents.size(), tourism, resident_ship_level) if trade_mode else FerryCycle.start()
+		resident_voyage_ms = int(ferry_cycle.left_ms) if int(ferry_cycle.phase) == FerryCycle.APPROACH else 0
 		register_tokens = saved.get("register_tokens", 0)
 		served_count = saved.get("served_count", 0)
 		var fresh_arrivals := BuyerArrivalRules.initial(served_count)
@@ -208,9 +312,11 @@ func open(host: bool, address: String, port: int, storage: WorldStore = null, re
 		fullness = saved.get("fullness", [0, 0])
 		cups = saved.get("cups", [false, false])
 		_island_events.configure(event_seed, ISLAND_EVENT_SITES)
-		positions[1] = Vector2(-0.55, 0.35) if trade_mode else Vector2(-1, -1)
+		positions[1] = Balance.TradeBase.SPAWNS[0] if trade_mode else Vector2(-1, -1)
+		if trade_mode and _day_clock != null:
+			_day_clock.start_host(saved.get("day_clock_ms"))
 		status.emit("Мир восстановлен." if resume else "Мир создан. Ожидание гостя.")
-		if store and not resume and not store.save_world(self):
+		if store and not resume and not _save_session_world():
 			close("Не удалось создать сохранение в этом слоте.")
 			return
 	else:
@@ -227,7 +333,7 @@ func _connected() -> void:
 	request_slot.rpc_id(1, PROTOCOL, profile)
 
 func close(message: String) -> void:
-	if store and not store.save_world(self):
+	if store and not _save_session_world():
 		message = "Не удалось записать последнее сохранение."
 	store = null
 	pending_peer = 0
@@ -237,7 +343,11 @@ func close(message: String) -> void:
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 		peer.close()
 		peer = null
+	if _day_clock != null:
+		_day_clock.close_clock()
 	positions.clear()
+	feet_y.clear()
+	_vertical_speed.clear()
 	directions.clear()
 	last_drink.clear()
 	tokens = 0
@@ -246,12 +356,24 @@ func close(message: String) -> void:
 	trade_tool_tiers = [0, 0]
 	scoop_masks = [0, 0]
 	scoop_equipped = [0, 0]
+	_hands = [Hand.new(),Hand.new()]
+	_hand_input_serial=0
+	_hand_guest_serial=0
 	market = Growth.initial()
 	tourism = Tourism.initial()
 	resort = Infrastructure.initial()
 	resort_credits = 0
 	_dock_eta_ms.clear()
 	survey_mask = 0
+	plot_lots = BuildLots.initial()
+	_postcard = Postcard.initial()
+	_postcard_remote_enabled = false
+	_postcard_rx_ms = [-1000, -1000]
+	_postcard_rx_generation = [-1, -1]
+	_postcard_generation = 0
+	_postcard_ack_site = -1
+	_postcard_ack_ms = 0
+	_postcard_ack_at = -1000
 	courier_done = 0
 	courier_remaining_ms = 0
 	_courier_fraction_ms = 0.0
@@ -264,6 +386,10 @@ func close(message: String) -> void:
 	resident_ship_level = 0
 	resident_voyage_ms = 0
 	_resident_ferry_fraction_ms = 0.0
+	ferry_cycle = FerryCycle.start()
+	ferry_settled_recent.clear()
+	_reset_resident_market()
+	_ferry_push_ms = 0
 	spicy_stall_level = 0
 	thirst_weather = 0
 	market_pipe_ready_ml = 0
@@ -327,16 +453,19 @@ func request_slot(version: int, profile: String) -> void:
 		return
 	if guest_profile.is_empty():
 		guest_profile = profile
-		if store and not store.save_world(self):
+		if store and not _save_session_world():
 			guest_profile = ""
 			slot_result.rpc_id(id, "Хосту не удалось сохранить привязку профиля.")
 			return
 	pending_peer = 0
-	positions[id] = Vector2(0.55, 0.35) if trade_mode else Vector2(1, -1)
+	_hand_guest_serial=0 # serial belongs to this admitted connection
+	positions[id] = Balance.TradeBase.SPAWNS[1] if trade_mode else Vector2(1, -1)
 	slot_result.rpc_id(id, "")
 	status.emit("Гость в игре.")
 	_send_world()
 	apply_island_state.rpc_id(id, island_event, island_tide_mm)
+	if trade_mode and _ferry_channel != null:
+		_ferry_channel.snapshot.rpc_id(id, ferry_cycle, ferry_settled_recent)
 
 @rpc("authority", "call_remote", "reliable")
 func slot_result(reason: String) -> void:
@@ -351,9 +480,16 @@ func _left(id: int) -> void:
 		if id == pending_peer:
 			pending_peer = 0
 			return
+		if _day_clock != null:
+			_day_clock.forget_peer(id)
 		positions.erase(id)
+		feet_y.erase(id)
+		_vertical_speed.erase(id)
 		directions.erase(id)
 		last_drink.erase(id)
+		Postcard.cancel(_postcard, 1)
+		_postcard_rx_ms[1] = -1000
+		_postcard_rx_generation[1] = -1
 		var booth := booth_users.find(1)
 		if booth >= 0:
 			booth_users[booth] = -1
@@ -378,6 +514,88 @@ func move_request(direction: Vector2) -> void:
 	if multiplayer.is_server() and positions.has(id) and direction.is_finite():
 		directions[id] = direction.limit_length()
 
+func _trade_obstacles() -> Array:
+	var key := [market.ad, tourism.port, tourism.beach, tourism.cabins, attractions.statue, attractions.tower, attractions.fountain, spicy_stall_level, plot_lots.duplicate()]
+	if key != _obstacle_key:
+		_obstacle_key = key
+		_obstacles = HarborObstacles.obstacles(market, tourism)
+		_obstacles.append_array(ResortObstacles.obstacles(tourism, attractions, spicy_stall_level))
+		_obstacles.append_array(BuildLots.movement_shapes(plot_lots))
+	return _obstacles
+
+func actor_foot_y(id: int) -> float:
+	if feet_y.has(id):
+		return float(feet_y[id])
+	return OpenMap.foot_y(positions.get(id, Vector2.ZERO))
+
+func actor_airborne(id: int) -> bool:
+	return _vertical_speed.has(id)
+
+func jump_local() -> void:
+	if not peer or connecting or not trade_mode or not positions.has(multiplayer.get_unique_id()):
+		return
+	if multiplayer.is_server():
+		_start_jump(1)
+	else:
+		_jump_channel.request_jump.rpc_id(1)
+
+func _start_jump(id: int) -> bool:
+	if not trade_mode or not positions.has(id) or _vertical_speed.has(id) or booth_users.has(slot(id)):
+		return false
+	var at: Vector2 = positions[id]
+	var height := actor_foot_y(id) - OpenMap.foot_y(at)
+	if ActorContact.ceiling(at, _trade_obstacles(), height) <= height + 0.001:
+		return false
+	_vertical_speed[id] = JUMP_SPEED
+	return true
+
+func _move_trade_actor(id: int, intent: Vector2, delta: float, surface: float) -> void:
+	if intent.is_zero_approx() and not _vertical_speed.has(id) and not feet_y.has(id):
+		return
+	var shapes := _trade_obstacles()
+	var at: Vector2 = positions[id]
+	var ground_before := OpenMap.foot_y(at)
+	var y := float(feet_y.get(id, ground_before))
+	var above := y - ground_before
+	if not intent.is_zero_approx():
+		var target := at + intent * 3.5 * delta * OpenMap.walk_speed(at, surface)
+		at = OpenMap.walk(at, target, surface, shapes, above)
+		positions[id] = at
+	var ground := OpenMap.foot_y(at)
+	var floor_y := ground
+	if above > 0.0 or _vertical_speed.has(id):
+		# On a sloping approach the top remains the same *local* offset even
+		# when the absolute ground has risen or fallen during this step.
+		var probe := y-ground if _vertical_speed.has(id) else above
+		floor_y += ActorContact.support(at, shapes, probe)
+	if not _vertical_speed.has(id):
+		var same_surface := above > 0.0 and absf((floor_y - ground) - above) < 0.006
+		if not feet_y.has(id) or same_surface or y - floor_y < 0.012:
+			if floor_y > ground + 0.001:
+				feet_y[id] = floor_y
+			else:
+				feet_y.erase(id)
+			return
+		_vertical_speed[id] = 0.0 # walked off a raised surface
+	var v := float(_vertical_speed[id])
+	var next_y := y + v*delta - 0.5*GRAVITY*delta*delta
+	var next_v := v - GRAVITY*delta
+	if v > 0.0:
+		var limit := ground + ActorContact.ceiling(at, shapes, y-ground)
+		var rise_time := minf(delta, v/GRAVITY)
+		if y + v*rise_time - 0.5*GRAVITY*rise_time*rise_time >= limit:
+			next_y = minf(next_y, limit)
+			next_v = minf(next_v, 0)
+	if next_y <= floor_y and next_v <= 0.0:
+		_vertical_speed.erase(id)
+		if floor_y > ground + 0.001:
+			feet_y[id] = floor_y
+		else:
+			feet_y.erase(id)
+	else:
+		feet_y[id] = maxf(next_y, ground)
+		_vertical_speed[id] = next_v
+
 func _physics_process(delta: float) -> void:
 	if connecting:
 		connection_time += delta
@@ -394,14 +612,11 @@ func _physics_process(delta: float) -> void:
 	for id in positions:
 		if booth_users.has(slot(id)):
 			continue
-		var here: Vector2 = positions[id]
 		var intent: Vector2 = directions.get(id, Vector2.ZERO)
-		if intent.is_zero_approx():
-			continue
-		var surface := _local_water_surface()
-		var speed := OpenMap.walk_speed(here, surface) if trade_mode else 1.0
-		var next := here + intent * 3.5 * delta * speed
-		positions[id] = OpenMap.walk(here, next, surface) if trade_mode else next.clamp(-LIMIT, LIMIT)
+		if trade_mode:
+			_move_trade_actor(id, intent, delta, _local_water_surface())
+		elif not intent.is_zero_approx():
+			positions[id] = (Vector2(positions[id]) + intent * 3.5 * delta).clamp(-LIMIT,LIMIT)
 	for i in booth_users.size():
 		if booth_users[i] >= 0:
 			booth_time[i] -= delta
@@ -411,6 +626,8 @@ func _physics_process(delta: float) -> void:
 				_send_world()
 	# Progress for this physics step uses the existing rate, never a boost
 	# activated by a photo resolving at the end of the same step.
+	if trade_mode:
+		_tick_resident_market(delta)
 	_tick_trade_arrival(delta)
 	if trade_mode:
 		_tick_market(delta)
@@ -433,16 +650,27 @@ func _physics_process(delta: float) -> void:
 	if elapsed >= 0.05:
 		elapsed = 0
 		if positions.size() > 1:
-			apply_positions.rpc(positions)
+			apply_positions.rpc(positions, feet_y, _vertical_speed.keys())
 		changed.emit()
 
+func trade_sea_surface_y() -> float:
+	return SeaLevel.surface_y(ocean_used_km3,ocean_used_ml,island_tide_mm)
+
+func trade_sea_drawdown_m() -> float:
+	return SeaLevel.drawdown_m(ocean_used_km3,ocean_used_ml)
+
 func _local_water_surface() -> float:
-	# Same basis-point quantization as Main's rendered coast; no transaction uses floats.
-	@warning_ignore("integer_division")
-	var removed_bps := clampi(ocean_used_km3, 0, OceanVolume.TOTAL_KM3) * 10000 / OceanVolume.TOTAL_KM3
-	return lerpf(-0.88, -0.29, (10000 - removed_bps) / 10000.0) + island_tide_mm / 1000.0 + 0.045
+	return trade_sea_surface_y()
+
+func day_clock_save_ms() -> int:
+	return _day_clock.saved_ms() if _day_clock != null else DayClockChannel.Clock.START_MS
+
+func visual_day_ms() -> float:
+	return _day_clock.visual_ms() if _day_clock != null else float(DayClockChannel.Clock.START_MS)
 
 func _tick_island(delta: float) -> void:
+	if _day_clock != null:
+		_day_clock.tick_host(delta, positions.size() > 1)
 	_island_seconds += delta
 	var next_weather := SpicyFood.weather_id(_island_seconds)
 	if next_weather != thirst_weather:
@@ -454,7 +682,7 @@ func _tick_island(delta: float) -> void:
 	var stage := 2 if next_tide <= -135 else (1 if next_tide <= -90 else 0)
 	var snapshot := _island_events.step(floori(_island_seconds * 1000.0), stage)
 	var proposal_id := int(snapshot.get("id", -1))
-	var water := _local_water_surface() + (next_tide - island_tide_mm) / 1000.0
+	var water := SeaLevel.surface_y(ocean_used_km3,ocean_used_ml,next_tide)
 	var validate := func(at: Vector2, environment: StringName) -> bool:
 		if environment in [&"pier_air", &"cove_air", &"coast_air"]:
 			return true
@@ -492,8 +720,12 @@ func apply_island_state(snapshot: Dictionary, tide_mm: int) -> void:
 	changed.emit()
 
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
-func apply_positions(snapshot: Dictionary) -> void:
+func apply_positions(snapshot: Dictionary, elevations: Dictionary = {}, airborne: Array = []) -> void:
 	positions = snapshot
+	feet_y = elevations
+	_vertical_speed.clear()
+	for id in airborne:
+		_vertical_speed[id] = 0.0 # replica uses membership for animation, never integrates
 	changed.emit()
 
 func interact_local(use_bucket := false) -> void:
@@ -558,21 +790,106 @@ func trade_scoop_kit(player: int) -> int:
 func trade_carry_capacity(player: int) -> int:
 	return ScoopGear.capacity_for_tier(trade_tool_tier(player), trade_scoop_kit(player))
 
+func _restore_hands(layout: Variant) -> void:
+	if Hand.validate(layout,scoop_masks,trade_tool_tiers,scoop_equipped):
+		_hands=Hand.unpack(layout)
+	else:
+		_hands=[]
+		for seat in 2:
+			_hands.append(Hand.from_legacy(scoop_masks[seat], trade_tool_tiers[seat], scoop_equipped[seat]))
+
+func hand_slots(seat:int)->Array:
+	return _hands[seat].row.duplicate() if seat==0 or seat==1 else []
+func hand_active_slot(seat:int)->int:
+	return _hands[seat].active if seat==0 or seat==1 else -1
+func hand_item_owned(seat:int,item:int)->bool:
+	return trade_mode and (seat==0 or seat==1) and Hand.owns(scoop_masks[seat],trade_tool_tier(seat),item)
+func trade_holding_compass(seat:int)->bool:
+	return trade_mode and hand_active_slot(seat)==0
+func trade_can_pour(seat:int)->bool:
+	return trade_mode and (seat==0 or seat==1) and not trade_holding_compass(seat) and cargo[seat]>0 and tank_units<tank_capacity()
+func hand_slot_local(index:int)->void:
+	_hand_local(index,-1)
+func hand_assign_local(index:int,item:int)->void:
+	if item>=0 and item<=4:
+		_hand_local(index,item)
+func _hand_local(index:int,item:int)->void:
+	if not trade_mode or not peer or connecting or not positions.has(multiplayer.get_unique_id()): return
+	var id:=multiplayer.get_unique_id()
+	var rev:int=_hands[slot(id)].revision
+	if multiplayer.is_server():
+		_hand_request(id,index,item,rev)
+	elif item==-1:
+		if index<0 or index>Hand.SLOTS:return
+		var represented:int=Hand.COMPASS if index==0 else _hands[slot(id)].row[index-1]
+		if represented==Hand.EMPTY:return
+		_hand_input_serial+=1
+		_hand_channel.quick_select.rpc_id(1,index,represented,rev,_hand_input_serial)
+	else:
+		_hand_channel.request.rpc_id(1,index,item,rev)
+func _hand_quick_select(id:int,index:int,expected_item:int,seen_revision:int,serial:int)->void:
+	if not peer or not multiplayer.is_server() or not trade_mode or not positions.has(id) or slot(id)!=1:return
+	# Reliable order + increasing connection-local serial means a burst may
+	# cross older key selections, never an intervening bind/ownership change.
+	if serial<=_hand_guest_serial or index<0 or index>Hand.SLOTS:return
+	_hand_guest_serial=serial
+	var h=_hands[1]
+	if seen_revision<h.last_binding_revision or seen_revision>h.revision:return
+	var represented:int=Hand.COMPASS if index==0 else h.row[index-1]
+	if expected_item!=represented or represented==Hand.EMPTY:return
+	_hand_request(id,index,-1,h.revision)
+func _hand_request(id:int,index:int,item:int,expected_rev:int)->void:
+	if not peer or not multiplayer.is_server() or not trade_mode or not positions.has(id):return
+	var seat:=slot(id)
+	var h=_hands[seat]
+	if h.revision!=expected_rev:return
+	var held:int=trade_scoop_kit(seat)
+	var previous=h.packed()
+	if item==-1:
+		if not h.select_slot(index,held,int(cargo[seat])):return
+	else:
+		if Vector2(positions[id]).distance_to(Balance.TRADE_SHOP)>Balance.TRADE_INTERACT_RADIUS:return
+		if not h.assign(index,item,held,scoop_masks[seat],trade_tool_tier(seat),cargo[seat]):return
+	if h.active>0:
+		scoop_equipped[seat]=int(h.row[h.active-1])-1
+	elif not h.row.has(held+1):
+		scoop_equipped[seat]=ScoopGear.BASE
+	# Persist edits immediately. Hotkeys are cheap: no disk write for each
+	# glance at the compass. Normal autosave / quit stores selection and cargo.
+	if item!=-1 and store and not _save_session_world():
+		for j in Hand.SLOTS:h.row[j]=int(previous[j+1])
+		h.active=previous[0]
+		scoop_equipped[seat]=held
+		status.emit("Не удалось сохранить назначение слота.")
+		return
+	h.revision+=1
+	if item!=-1:h.last_binding_revision=h.revision
+	_send_world(false)
+
 func trade_can_fill(player: int) -> bool:
+	return not trade_holding_compass(player) and trade_vessel_can_fill(player)
+
+func trade_vessel_can_fill(player:int)->bool:
 	if not trade_mode or player < 0 or player >= cargo.size():
 		return false
 	var tier := trade_tool_tier(player)
 	return trade_ocean_can_draw() and int(cargo[player]) < trade_carry_capacity(player) and (cargo[player] == 0 or ScoopGear.permits_refill(tier, trade_scoop_kit(player)))
 
+# Host passes the admitted mover's own position; Main uses that same
+# replicated position for the prompt. Water height and hit are never client claims.
+func trade_intake_probe(at: Vector2, player: int) -> Dictionary:
+	if not trade_mode or not at.is_finite() or player < 0 or player >= cargo.size():
+		return {"ok": false, "reason": ShoreIntake.RESULT_POSITION, "edge": Vector2.INF, "target": Vector3.INF}
+	for actor in positions:
+		var id := int(actor)
+		var known: Vector2 = positions[id]
+		if slot(id) == player and known.is_equal_approx(at):
+			return ShoreIntake.evaluate(known, _local_water_surface(), trade_scoop_kit(player),
+				not actor_airborne(id), actor_foot_y(id), _trade_obstacles())
+	return {"ok": false, "reason": ShoreIntake.RESULT_POSITION, "edge": Vector2.INF, "target": Vector3.INF}
+
 func trade_can_draw_at(at: Vector2, player: int) -> bool:
-	if not at.is_finite() or not trade_can_fill(player):
-		return false
-	var base := Balance.TRADE_INTERACT_RADIUS
-	var distance := at.distance_to(DRINK_AT)
-	if distance <= base:
-		return true
-	# A wider hose must not steal E from the tank or register.
-	return distance <= ScoopGear.reach(trade_scoop_kit(player), base) and at.distance_to(Balance.TRADE_TANK) > base and at.distance_to(Balance.TRADE_REGISTER) > base
+	return trade_can_fill(player) and bool(trade_intake_probe(at, player).ok)
 
 func tank_capacity() -> int:
 	return TradeRules.TANK_CAPACITIES_ML[tank_level]
@@ -621,14 +938,16 @@ func _tick_trade_arrival(delta: float) -> void:
 		if int(arrival_snapshot.photo_remaining_ms) == 0:
 			arrival_snapshot.photo_rate = BuyerArrivalRules.RATE_NORMAL
 	else:
+		_reserve_resident_market_order()
 		arrival_snapshot = BuyerArrivalRules.advance(arrival_snapshot, elapsed_ms, _visitor_arrival_percent())
 	_refresh_queue_preview()
 	if trade_queue_visible > old_visible and int(tourism.port) > 0:
 		for i in range(old_visible, trade_queue_visible):
-			_dock_eta_ms[served_count + i] = DOCK_ENTRY_MS
-		if old_visible == 0:
+			if not resident_market_tickets.has(served_count + i):
+				_dock_eta_ms[served_count + i] = DOCK_ENTRY_MS
+		if old_visible == 0 and not resident_market_tickets.has(served_count):
 			_market_head_wait = DOCK_ENTRY_MS
-	elif old_visible == 0 and trade_queue_visible > 0 and int(market.stall) > 0:
+	elif old_visible == 0 and trade_queue_visible > 0 and int(market.stall) > 0 and not resident_market_tickets.has(served_count):
 		_market_head_wait = HEAD_ENTRY_MS
 	if trade_queue_visible != old_visible or (boost_active and trade_photo_remaining_ms == 0):
 		_send_world()
@@ -668,7 +987,11 @@ func trade_available_ml() -> int:
 	return trade_ocean_available_bounded_ml() + tank_units + int(cargo[0]) + int(cargo[1]) if trade_mode else 0
 
 func trade_buyer_index(order_id := -1) -> int:
-	return TradeRules.buyer_index(served_count if order_id < 0 else order_id, trade_intro_enabled)
+	var current := served_count if order_id < 0 else order_id
+	var ticket: Dictionary = resident_market_tickets.get(current,{})
+	if not ticket.is_empty():
+		return int(ticket.style)
+	return TradeRules.buyer_index(current, trade_intro_enabled)
 
 func trade_quote_ml(order_id := -1) -> int:
 	return mini(TradeRules.BUYER_VOLUMES_ML[trade_buyer_index(order_id)], trade_available_ml())
@@ -704,7 +1027,7 @@ func _purchase(id: int, item: String, expected_level: int) -> void:
 		return
 	var location: Vector2 = positions[id]
 	# The laptop is a physical workshop station; no external network is used.
-	var station := Tourism.AD_TERMINAL_SITE if item == "advertising" else Balance.SHOP
+	var station := Tourism.AD_TERMINAL_SITE if item == "advertising" else Balance.TRADE_SHOP
 	var radius := Tourism.AD_TERMINAL_RADIUS if item == "advertising" else Balance.TRADE_INTERACT_RADIUS
 	if location.distance_to(station) > radius:
 		return
@@ -714,6 +1037,7 @@ func _purchase(id: int, item: String, expected_level: int) -> void:
 			return
 	elif item == "bucket" or item == "tool":
 		var tier := trade_tool_tier(player)
+		if cargo[player] != 0: return # never resize a filled personal vessel
 		if item == "bucket":
 			if tier != 0:
 				return
@@ -772,18 +1096,28 @@ func _buy_or_equip_scoop(player: int, item: String, expected: int) -> bool:
 			return false
 		tokens -= cost
 		scoop_masks[player] = mask | ScoopGear.bit(kit)
+		_hands[player].add_owned(kit+1)
+		_hands[player].revision+=1
+		_hands[player].last_binding_revision=_hands[player].revision
 	else:
-		if kit == expected or int(cargo[player]) != 0 or not ScoopGear.can_equip(mask, tier, kit):
+		if not ScoopGear.can_equip(mask,tier,kit) or (int(cargo[player])!=0 and kit!=expected):
 			return false
+		var h=_hands[player]
+		if not h.row.has(kit+1):h.add_owned(kit+1)
+		var dest:int=h.row.find(kit+1)+1
+		if dest<1 or h.active==dest:return false
+		h.active=dest
+		h.revision+=1
+		h.last_binding_revision=h.revision
 		scoop_equipped[player] = kit
 	return true
 
 func _visitor_arrival_percent() -> int:
-	var local_thirst := SpicyFood.arrival_bonus_percent(thirst_weather, spicy_stall_level) if not residents.is_empty() else 0
-	return Growth.ad_arrival_percent(int(market.ad)) + Tourism.bonus_percent(tourism) + Infrastructure.arrival_bonus_percent(resort) + Attractions.arrival_bonus_percent(attractions) + local_thirst
+	# Weather and completed meals apply to the real resident lane only.
+	return Growth.ad_arrival_percent(int(market.ad)) + Tourism.bonus_percent(tourism) + Infrastructure.arrival_bonus_percent(resort) + Attractions.arrival_bonus_percent(attractions) + BuildLots.arrival_bonus_percent(plot_lots)
 
 func trade_head_ready() -> bool:
-	return (int(market.stall) == 0 and int(tourism.port) == 0) or _market_head_wait <= 0.0
+	return _resident_market_slot_ready() and ((int(market.stall) == 0 and int(tourism.port) == 0) or _market_head_wait <= 0.0)
 
 func _market_pay(price: int) -> bool:
 	var cost := price * TradeRules.SUBUNITS_PER_TOKEN
@@ -946,19 +1280,7 @@ func resident_capacity() -> int:
 	return ResidentFerry.resident_capacity(tourism) if trade_mode else 0
 
 func _tick_resident_ferry(delta: float) -> void:
-	if not trade_mode or not is_finite(delta):
-		return
-	var arrivals := ResidentFerry.arrival_count(residents.size(), tourism, resident_ship_level)
-	if arrivals <= 0:
-		if resident_voyage_ms > 0:
-			resident_voyage_ms = 0
-			_resident_ferry_fraction_ms = 0.0
-			_publish_resident_clock()
-		return
-	if resident_voyage_ms <= 0:
-		resident_voyage_ms = ResidentFerry.voyage_ms(resident_ship_level, tourism)
-		_resident_ferry_fraction_ms = 0.0
-		_publish_resident_clock()
+	if not trade_mode or not is_finite(delta) or delta <= 0.0 or int(tourism.port) < 1:
 		return
 	_resident_ferry_fraction_ms += clampf(delta, 0.0, 60.0) * 1000.0
 	var elapsed_ms := floori(_resident_ferry_fraction_ms)
@@ -966,16 +1288,36 @@ func _tick_resident_ferry(delta: float) -> void:
 		return
 	_resident_ferry_fraction_ms -= elapsed_ms
 	var old_seconds := ceili(resident_voyage_ms / 1000.0)
-	resident_voyage_ms = maxi(0, resident_voyage_ms - elapsed_ms)
-	if resident_voyage_ms <= 0:
-		_resident_ferry_fraction_ms = 0.0
-		# Each new entry is a permanent resident slot, not a buyer ticket.
-		# Full houses pause the ferry; people are never removed.
-		for i in arrivals:
-			residents.append(posmod(event_seed + residents.size() * 7, TradeRules.BUYER_VOLUMES_ML.size()))
+	var events := FerryCycle.tick(ferry_cycle, elapsed_ms, residents.size(), tourism, resident_ship_level, event_seed)
+	var enrolled := false
+	for event in events:
+		if event.type != &"settled":
+			continue
+		var ticket: Dictionary = event.ticket
+		var resident_index := residents.size()
+		residents.append(int(ticket.style))
+		ferry_settled_recent.append({"ticket": int(ticket.id), "resident": resident_index})
+		if ferry_settled_recent.size() > ResidentFerry.MAX_RESIDENTS:
+			ferry_settled_recent.pop_front()
+		enrolled = true
+	resident_voyage_ms = int(ferry_cycle.left_ms) if int(ferry_cycle.phase) == FerryCycle.APPROACH else 0
+	_ferry_push_ms += elapsed_ms
+	if _ferry_push_ms >= 250 or not events.is_empty():
+		_ferry_push_ms = 0
+		if positions.size() > 1 and _ferry_channel != null:
+			_ferry_channel.snapshot.rpc(ferry_cycle, ferry_settled_recent)
+		ferry_changed.emit()
+	if enrolled:
 		_send_world()
 	elif old_seconds != ceili(resident_voyage_ms / 1000.0):
 		_publish_resident_clock()
+
+func apply_ferry_snapshot(state: Dictionary, recently_settled: Array) -> void:
+	if not trade_mode:
+		return
+	ferry_cycle = state
+	ferry_settled_recent = recently_settled
+	ferry_changed.emit()
 
 func _publish_resident_clock() -> void:
 	_refresh_queue_preview()
@@ -989,6 +1331,160 @@ func _sync_resident_clock(remaining: int, weather_id: int, wait_ms: int) -> void
 	thirst_weather = SpicyFood.normalize_weather(weather_id)
 	trade_queue_wait_ms = maxi(0, wait_ms)
 	changed.emit()
+
+func postcard_is_available() -> bool:
+	return trade_mode and not connecting and peer != null and (multiplayer.is_server() or _postcard_remote_enabled)
+
+func postcard_mask() -> int:
+	return int(_postcard.mask)
+
+func postcard_progress_local(site: int) -> int:
+	if not postcard_is_available() or Postcard.has_shot(postcard_mask(), site):
+		return 0
+	if multiplayer.is_server():
+		return Postcard.progress_for(_postcard, 0, site)
+	return _postcard_ack_ms if _postcard_ack_site == site and Time.get_ticks_msec()-_postcard_ack_at <= Postcard.SAMPLE_GAP_MS else 0
+
+func postcard_sample_local(site: int, look: Vector3) -> void:
+	if not postcard_is_available():
+		return
+	if multiplayer.is_server():
+		_postcard_take_sample(1, site, look, _postcard_generation)
+	else:
+		_postcard_channel.lens.rpc_id(1, site, look, _postcard_generation)
+
+func postcard_release_local() -> void:
+	_postcard_generation += 1
+	_postcard_ack_site = -1
+	_postcard_ack_ms = 0
+	if not postcard_is_available():
+		return
+	if multiplayer.is_server():
+		Postcard.cancel(_postcard, 0)
+	else:
+		# Ordered with aim. The next press also carries the new generation,
+		# so it resets focus even if the release packet was lost.
+		_postcard_channel.lens.rpc_id(1, -1, Vector3.ZERO, _postcard_generation)
+
+func _postcard_take_sample(id: int, site: int, look: Vector3, generation: int) -> void:
+	if not trade_mode or not positions.has(id):
+		return
+	var player := slot(id)
+	if generation < 0 or generation < int(_postcard_rx_generation[player]):
+		return
+	if generation > int(_postcard_rx_generation[player]):
+		_postcard_rx_generation[player] = generation
+		Postcard.cancel(_postcard, player)
+	if site < 0:
+		Postcard.cancel(_postcard, player)
+		return
+	if site >= Postcard.SITE_COUNT:
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(_postcard_rx_ms[player]) < POSTCARD_RX_MIN_MS:
+		return
+	_postcard_rx_ms[player] = now
+	var at: Vector2 = positions[id]
+	var eye := Postcard.player_eye(at, actor_foot_y(id))
+	var before := postcard_mask()
+	var grounded := not actor_airborne(id) and not booth_users.has(player)
+	var result := Postcard.sample(_postcard, player, site, eye, look, now, grounded)
+	if id != 1:
+		# Only a peer already using the opted-in RPC ever receives a reply.
+		_postcard_channel.exposure.rpc_id(id, site, int(result.held_ms))
+	if not bool(result.recorded):
+		return
+	var reward := int(result.tokens) * TradeRules.SUBUNITS_PER_TOKEN
+	var wallet := tokens
+	if reward > MAX_TRADE_COUNTER-wallet:
+		_postcard.mask = before
+		_postcard_save_failed(id, site, "Кошелёк заполнен. Освободите место для награды.")
+		return
+	tokens += reward
+	# The mask and exact reward commit together, including the last frame.
+	# _save_session_world also canonicalizes temporary resident queue entries.
+	if not _save_session_world():
+		_postcard.mask = before
+		tokens = wallet
+		_postcard_save_failed(id, site, "Кадр не сохранился. Жетоны не начислены.")
+		return
+	_send_world(false)
+
+func _postcard_save_failed(id: int, site: int, message: String) -> void:
+	if id == 1:
+		postcard_notice.emit(message)
+	else:
+		_postcard_channel.exposure.rpc_id(id, site, 0)
+		_postcard_channel.notice.rpc_id(id, message)
+
+func _postcard_apply_exposure(site: int, held_ms: int) -> void:
+	if postcard_is_available() and site >= 0 and site < Postcard.SITE_COUNT:
+		_postcard_ack_site = site
+		_postcard_ack_ms = clampi(held_ms, 0, Postcard.HOLD_MS)
+		_postcard_ack_at = Time.get_ticks_msec()
+
+func lot_near(at: Vector2) -> int:
+	return BuildLots.near(at) if trade_mode else -1
+
+func lot_quote(plot_id: int) -> Dictionary:
+	if not trade_mode or not BuildLots.valid_id(plot_id):
+		return {}
+	@warning_ignore("integer_division")
+	var whole_tokens := tokens / TradeRules.SUBUNITS_PER_TOKEN
+	return BuildLots.quote(plot_id, int(plot_lots[plot_id]), survey_mask, whole_tokens)
+
+func lot_action_local(plot_id: int, kind: int, expected_revision: int) -> void:
+	if not peer or connecting or not trade_mode:
+		lot_result.emit(plot_id, false, "Стройка доступна только в открытом мире торговли.")
+		return
+	if multiplayer.is_server():
+		_lot_action(1, plot_id, kind, expected_revision)
+	else:
+		_plot_lot_channel.request.rpc_id(1, plot_id, kind, expected_revision)
+
+func _lot_action(id: int, plot_id: int, kind: int, expected_revision: int) -> void:
+	# Admission and physical location are checked against the host position,
+	# never coordinates provided by the caller or a panel that was left open.
+	if not positions.has(id):
+		return
+	if not trade_mode or not BuildLots.valid_id(plot_id) or BuildLots.near(positions[id]) != plot_id or booth_users.has(slot(id)):
+		_reply_lot(id, plot_id, false, "Подойдите к табличке нужного участка.")
+		return
+	var current := int(plot_lots[plot_id])
+	if expected_revision != current:
+		_reply_lot(id, plot_id, false, "Участок уже изменился. Откройте свежий план.")
+		return
+	@warning_ignore("integer_division")
+	var wallet := tokens / TradeRules.SUBUNITS_PER_TOKEN
+	var reason := BuildLots.action_issue(current, BuildLots.surveyed(plot_id, survey_mask), wallet, kind)
+	if not reason.is_empty():
+		_reply_lot(id, plot_id, false, reason)
+		return
+	if kind != BuildLots.NONE:
+		for at in positions.values():
+			if BuildLots.blocks_new_build(plot_id, kind, at):
+				_reply_lot(id, plot_id, false, "Сначала освободите место под зданием.")
+				return
+	var cost := BuildLots.action_cost(kind) * TradeRules.SUBUNITS_PER_TOKEN
+	var prior_tokens := tokens
+	tokens -= cost
+	plot_lots[plot_id] = BuildLots.CLEARED if kind == BuildLots.NONE else kind + 1
+	# Persist the resulting wallet and plot together. If this commit fails,
+	# restore both, so a failed request never leaves an unpaid building.
+	if store and not _save_session_world():
+		tokens = prior_tokens
+		plot_lots[plot_id] = current
+		_reply_lot(id, plot_id, false, "Не удалось сохранить стройку. Жетоны не списаны.")
+		return
+	_send_world(false)
+	var message := "Участок расчищен." if kind == BuildLots.NONE else "Построено: %s." % BuildLots.BUILDING_NAMES[kind]
+	_reply_lot(id, plot_id, true, message)
+
+func _reply_lot(id: int, plot_id: int, ok: bool, message: String) -> void:
+	if id == 1:
+		lot_result.emit(plot_id, ok, message)
+	else:
+		_plot_lot_channel.result.rpc_id(id, plot_id, ok, message)
 
 func odd_order_local(kind: String, expected: int) -> void:
 	if not peer or connecting or not trade_mode:
@@ -1186,7 +1682,8 @@ func _trade_action(player: int, location: Vector2, collect: bool, observed_custo
 				return
 			tokens += moved
 			register_tokens -= moved
-		elif player == 0 and location.distance_to(DRINK_AT) <= radius and trade_can_recover_guest_water():
+		elif player == 0 and trade_can_recover_guest_water() and bool(trade_intake_probe(location, player).ok):
+			# Emergency return only, not a second dispenser on the old dry station.
 			_change_trade_ocean_used(-int(cargo[1]))
 			cargo[1] = 0
 		else:
@@ -1196,7 +1693,7 @@ func _trade_action(player: int, location: Vector2, collect: bool, observed_custo
 		var amount := mini(trade_ocean_available_bounded_ml(), missing)
 		cargo[player] += amount
 		_change_trade_ocean_used(amount)
-	elif location.distance_to(Balance.TRADE_TANK) <= radius and cargo[player] > 0 and tank_units < tank_capacity():
+	elif location.distance_to(Balance.TRADE_TANK) <= radius and trade_can_pour(player):
 		var moved := mini(cargo[player], tank_capacity() - tank_units)
 		cargo[player] -= moved
 		tank_units += moved
@@ -1235,9 +1732,14 @@ func _commit_trade_sale(order: int, volume: int, price: int, clean_sale := true)
 	if _trade_grant_due(order):
 		intro_grant_paid = true
 	served_count += 1
+	var settled_ticket := ResidentDemand.finish_committed_sale(_resident_demand,order,served_count)
+	if not settled_ticket.is_empty():
+		_resident_start_return(int(settled_ticket.id))
+		_host_update_market_snapshot()
 	_dock_eta_ms.erase(order)
 	_market_head_wait = maxf(_market_head_wait, float(_dock_eta_ms.get(served_count, 0.0)))
-	_maybe_offer_buyer_event(order, buyer)
+	if settled_ticket.is_empty():
+		_maybe_offer_buyer_event(order, buyer) # a departing resident is not cloned as a scripted visitor
 	return true
 
 func trade_scientist_target_ml() -> int:
@@ -1503,16 +2005,354 @@ func _drink(id: int) -> void:
 	tokens += sip
 	_send_world()
 
-func _send_world() -> void:
+func set_resident_market_position_provider(provider: Callable) -> void:
+	_resident_market_position_provider = provider
+
+func _reset_resident_market() -> void:
+	if _resident_market_channel != null:
+		_resident_market_channel.compact.reset()
+	_resident_demand = ResidentDemand.initial()
+	_resident_jobs.clear()
+	_resident_meals.clear()
+	resident_market_tracks.clear()
+	resident_market_tickets.clear()
+	_resident_market_revision = 0
+	_resident_market_pulse = 0.0
+	_resident_market_scan = 0.0
+	_resident_market_fraction_ms = 0.0
+	_resident_market_food_scan = 0.0
+
+func _save_session_world() -> bool:
+	if not store:
+		return true
+	var active := arrival_snapshot
+	if trade_mode and not _resident_demand.orders.is_empty():
+		# Save the unchanged visitor prefix before the first ephemeral resident
+		# visit. Keep all completed sales, accounting, events and queue work.
+		# Trailing visitors re-enter normally after resume; no resident silently
+		# turns into a different paid quote within a saved queue.
+		arrival_snapshot = active.duplicate()
+		for id in _resident_demand.orders:
+			arrival_snapshot.visible = mini(int(arrival_snapshot.visible),maxi(0,int(id)-served_count))
+	var saved := store.save_world(self)
+	arrival_snapshot = active
+	return saved
+
+func _resident_home_count() -> int:
+	@warning_ignore("integer_division")
+	var homes := int(tourism.cabins)/2
+	return clampi(homes,1,4)
+
+func _market_queue_slot(index: int) -> Vector2:
+	# Matches TradeIsland's origin and spacing; literal slot, not a head shortcut.
+	return TradeBase.queue_slot(clampi(index,0,BuyerArrivalRules.MAX_VISIBLE-1))
+
+func _resident_market_slot_ready() -> bool:
+	var ticket: Dictionary = resident_market_tickets.get(served_count,{})
+	if ticket.is_empty():
+		return true
+	var track: Dictionary = resident_market_tracks.get(int(ticket.id),{})
+	return (not track.is_empty() and int(track.stage)==MARKET_TRACK_WAITING
+		and Vector2(track.at).distance_to(_market_queue_slot(0))<=MARKET_SLOT_EPS)
+
+func _market_heading(from: Vector2, to: Vector2, prior: float) -> float:
+	var shift := to-from
+	return atan2(shift.x,shift.y) if shift.length_squared()>0.000001 else prior
+
+func _position_for_market(id: int) -> Vector2:
+	if _resident_market_position_provider.is_valid():
+		var value: Variant = _resident_market_position_provider.call(id)
+		if value is Vector2 and value.is_finite():
+			return value
+	return ResidentRoute.home_anchor(id,_resident_home_count())
+
+func _resident_meal_point_clear(point: Vector2) -> bool:
+	if not point.is_finite() or not OpenMap.walkable(point,_local_water_surface()):
+		return false
+	for obstacle: Dictionary in _trade_obstacles():
+		if float(obstacle.get("bottom",0.0))<ActorContact.BODY_HEIGHT and float(obstacle.get("top",0.0))>0.0:
+			if ActorContact._distance(point,obstacle)<-0.002:
+				return false
+	return true
+
+func _tick_resident_meals(delta: float) -> void:
+	# These are real host-observed visits. No player proximity, ownership bit,
+	# queue timer, or wharf arrival can itself invent a meal or a drinking order.
+	if not _resident_market_position_provider.is_valid():
+		return
+	_resident_market_food_scan += delta
+	if _resident_market_food_scan < MARKET_MEAL_SAMPLE_SECONDS:
+		return
+	var sampled := minf(0.50,_resident_market_food_scan)
+	_resident_market_food_scan = 0.0
+	for id: int in _resident_demand.residents:
+		var state: Dictionary = _resident_demand.residents[id]
+		if int(state.stage)!=ResidentDemand.Stage.HOME or _resident_jobs.has(id):
+			_resident_meals.erase(id)
+			continue
+		var point_value: Variant = _resident_market_position_provider.call(id)
+		if not point_value is Vector2 or not _resident_meal_point_clear(point_value):
+			_resident_meals.erase(id)
+			continue
+		var point := Vector2(point_value)
+		var place := Vector2.INF
+		var venue := 0
+		var rank := 0
+		var place_id := -1
+		if spicy_stall_level>0 and point.distance_to(SpicyFood.STALL_AT)<=ResidentDemand.MEAL_RADIUS:
+			place = SpicyFood.STALL_AT
+			venue = ResidentDemand.Venue.SPICY_KIOSK
+			rank = spicy_stall_level
+		else:
+			for plot_id in BuildLots.PLOT_COUNT:
+				var kind := BuildLots.building_for(int(plot_lots[plot_id]))
+				if kind not in [BuildLots.CAFE,BuildLots.RESTAURANT]:
+					continue
+				var station: Vector2 = BuildLots.STATIONS[plot_id]
+				if point.distance_to(station)>ResidentDemand.MEAL_RADIUS:
+					continue
+				place = station
+				place_id = plot_id
+				venue = ResidentDemand.Venue.CAFE if kind==BuildLots.CAFE else ResidentDemand.Venue.RESTAURANT
+				rank = 1 # These are built types, not ten free food upgrade ranks.
+				break
+		if venue==0:
+			_resident_meals.erase(id)
+			continue
+		var prior: Dictionary = _resident_meals.get(id,{})
+		if int(prior.get("venue",0))!=venue or int(prior.get("place",-2))!=place_id:
+			prior = {"venue":venue,"place":place_id,"dwell":0.0,"used":false}
+			_resident_meals[id] = prior
+		prior.dwell += sampled
+		if not bool(prior.used) and float(prior.dwell)>=MARKET_MEAL_DWELL_SECONDS:
+			var accepted := ResidentDemand.record_meal(_resident_demand,id,int(_resident_demand.clock),venue,rank,point,place)
+			if accepted:
+				prior.used = true
+
+func _start_resident_jobs() -> void:
+	if trade_available_ml()<=0:
+		return
+	var homes := _resident_home_count()
+	var ground := _local_water_surface()
+	var solids := _trade_obstacles()
+	for req: Dictionary in ResidentDemand.route_requests(_resident_demand,ResidentDemand.MAX_IN_FLIGHT):
+		var id := int(req.id)
+		if _resident_jobs.has(id):
+			continue
+		var here := _position_for_market(id)
+		if here.distance_to(ResidentRoute.home_anchor(id,homes))>1.20:
+			continue # Finish the real ambient walk first, rather than snapping it home.
+		var plan := ResidentRoute.make_plan(id,homes,here,ground,solids)
+		if plan.is_empty():
+			ResidentDemand.cancel_route(_resident_demand,id,int(req.seq))
+			return
+		if ResidentDemand.start_route(_resident_demand,id,int(req.seq),int(plan.travel_ms)):
+			_resident_jobs[id] = {"path":plan,"at":here,"angle":0.0,"seq":int(req.seq),
+				"return":false,"blocked_s":0.0,"holding":-1}
+		return # One terrain validation per scan, never seven in the same frame.
+
+func _resident_holding_point(job: Dictionary) -> Vector2:
+	var held := int(job.get("holding",-1))
+	if held<0:
+		for i in MARKET_HOLDING_POINTS.size():
+			var available := true
+			for other: Dictionary in _resident_jobs.values():
+				if int(other.get("holding",-1))==i:
+					available = false
+					break
+			if available:
+				held = i
+				job.holding = i
+				break
+	return Vector2(MARKET_HOLDING_POINTS[held]) if held>=0 else ResidentRoute.APPROACH
+
+func _resident_reverse_job(job: Dictionary, from: Vector2) -> Dictionary:
+	var old: Dictionary = job.path
+	var points: PackedVector2Array = old.points
+	if points.is_empty():
+		return {}
+	if bool(old.arrived) and from.distance_to(ResidentRoute.APPROACH)<=1.55:
+		return ResidentRoute.make_return(old,from)
+	var reversed := PackedVector2Array([from])
+	for i in range(clampi(int(old.index)-1,0,points.size()-1),-1,-1):
+		if not reversed[-1].is_equal_approx(points[i]):
+			reversed.append(points[i])
+	return {"points":reversed,"index":1,"at":from,"distance":float(old.distance),
+		"travel_ms":int(old.travel_ms),"via":int(old.via),"arrived":false,"blocked":false}
+
+func _resident_start_return(id: int) -> void:
+	if not _resident_jobs.has(id):
+		return
+	var job: Dictionary = _resident_jobs[id]
+	if bool(job["return"]):
+		return
+	job.path = _resident_reverse_job(job,Vector2(job.at))
+	job["return"] = true
+	job.blocked_s = 0.0
+	var state: Dictionary = _resident_demand.residents[id]
+	state.stage = ResidentDemand.Stage.RETURNING
+	state.since = int(_resident_demand.clock)
+
+func _cancel_unserved_resident(order_id: int) -> void:
+	var ticket: Dictionary = _resident_demand.orders.get(order_id,{})
+	if ticket.is_empty():
+		return
+	# Dynamic blockage: resident walks back; this unserved position can accept
+	# an ordinary replacement visitor. No counter, water, or cash changes.
+	_resident_demand.orders.erase(order_id)
+	var id := int(ticket.id)
+	var state: Dictionary = _resident_demand.residents[id]
+	state.order = -1
+	_resident_start_return(id)
+	_dock_eta_ms[order_id] = DOCK_ENTRY_MS
+	if order_id==served_count:
+		_market_head_wait = maxf(_market_head_wait,DOCK_ENTRY_MS)
+
+func _host_update_market_snapshot() -> void:
+	resident_market_tracks.clear()
+	for id: int in _resident_jobs:
+		var job: Dictionary = _resident_jobs[id]
+		var state: Dictionary = _resident_demand.residents.get(id,{})
+		var stage := MARKET_TRACK_RETURNING if bool(job["return"]) else MARKET_TRACK_OUTBOUND
+		if stage!=MARKET_TRACK_RETURNING and int(state.get("stage",-1)) in [ResidentDemand.Stage.READY,ResidentDemand.Stage.QUEUED]:
+			stage = MARKET_TRACK_WAITING
+		resident_market_tracks[id] = {"at":Vector2(job.at),"heading":float(job.angle),"stage":stage,
+			"queued":int(state.get("stage",-1))==ResidentDemand.Stage.QUEUED}
+	resident_market_tickets = _resident_demand.orders.duplicate(true)
+
+func _tick_resident_market(delta: float) -> void:
+	if residents.is_empty() or not buckets.has(true) or delta<=0.0 or not is_finite(delta):
+		return
+	ResidentDemand.sync_settled_styles(_resident_demand,residents)
+	_resident_market_fraction_ms += minf(delta,0.12)*1000.0
+	var duration := floori(_resident_market_fraction_ms)
+	_resident_market_fraction_ms -= duration
+	ResidentDemand.advance(_resident_demand,duration,thirst_weather==SpicyFood.HEAT)
+	_tick_resident_meals(delta)
+	_resident_market_scan += delta
+	if _resident_market_scan>=0.60:
+		_resident_market_scan = 0.0
+		_start_resident_jobs()
+	var ground := _local_water_surface()
+	var solids := _trade_obstacles()
+	var changed_tickets := false
+	for id: int in _resident_jobs.keys():
+		var job: Dictionary = _resident_jobs[id]
+		var state: Dictionary = _resident_demand.residents[id]
+		var at := Vector2(job.at)
+		var after := at
+		if bool(job["return"]):
+			if job.path.is_empty():
+				_resident_jobs.erase(id)
+				continue
+			ResidentRoute.advance(job.path,delta,ground,solids)
+			after = Vector2(job.path.at)
+			if bool(job.path.arrived):
+				ResidentDemand.returned_home(_resident_demand,id,int(job.seq),after,job.path.points[-1])
+				_resident_jobs.erase(id)
+				continue
+		elif int(state.stage)==ResidentDemand.Stage.WALKING:
+			ResidentRoute.advance(job.path,delta,ground,solids)
+			after = Vector2(job.path.at)
+			if bool(job.path.arrived):
+				ResidentDemand.arrive_at_market(_resident_demand,id,int(job.seq),after,ResidentRoute.APPROACH)
+			elif bool(job.path.blocked):
+				job.blocked_s += delta
+				if float(job.blocked_s)>MARKET_BLOCK_SECONDS:
+					job.at = after
+					_resident_start_return(id)
+					continue
+			else:
+				job.blocked_s = 0.0
+		elif int(state.stage)==ResidentDemand.Stage.READY:
+			var waiting_target := _resident_holding_point(job)
+			after = OpenMap.walk(at,at.move_toward(waiting_target,ResidentRoute.SPEED*minf(delta,0.12)),ground,solids)
+		elif int(state.stage)==ResidentDemand.Stage.QUEUED:
+			job.holding = -1
+			var target := _market_queue_slot(int(state.order)-served_count)
+			var want := at.move_toward(target,ResidentRoute.SPEED*minf(delta,0.12))
+			after = OpenMap.walk(at,want,ground,solids)
+			if after.distance_to(want) > ResidentRoute.POSITION_EPS:
+				job.blocked_s += delta
+			else:
+				job.blocked_s = 0.0
+			if float(job.blocked_s)>MARKET_BLOCK_SECONDS:
+				job.at = after
+				_cancel_unserved_resident(int(state.order))
+				changed_tickets = true
+				continue
+		elif int(state.stage)==ResidentDemand.Stage.HOME:
+			_resident_start_return(id) # timed-out earlier visit returns without a sale
+			continue
+		job.at = after
+		job.angle = _market_heading(at,after,float(job.angle))
+		if int(state.stage)==ResidentDemand.Stage.QUEUED and after.distance_to(_market_queue_slot(int(state.order)-served_count))<=MARKET_SLOT_EPS:
+			job.angle = -0.22
+	_host_update_market_snapshot()
+	_resident_market_pulse += delta
+	if _resident_market_pulse>=MARKET_SYNC_SECONDS:
+		_resident_market_pulse = 0.0
+		if positions.size()>1 and _resident_market_channel != null:
+			_resident_market_channel.send_motion(resident_market_tracks,_resident_market_revision)
+		resident_market_changed.emit()
+	if changed_tickets:
+		_send_world()
+
+func _reserve_resident_market_order() -> bool:
+	if _resident_jobs.is_empty():
+		return false
+	var ticket := ResidentDemand.reserve_next(_resident_demand,served_count,int(arrival_snapshot.visible),
+		trade_intro_enabled,buckets.has(true),trade_available_ml()>0)
+	if ticket.is_empty():
+		return false
+	arrival_snapshot.visible = int(arrival_snapshot.visible)+1
+	if int(arrival_snapshot.visible)>=BuyerArrivalRules.MAX_VISIBLE:
+		arrival_snapshot.work = 0
+	_host_update_market_snapshot()
+	return true
+
+func apply_resident_market_snapshot(tracks: Dictionary, tickets: Dictionary, revision: int) -> void:
+	if revision<_resident_market_revision:
+		return
+	_resident_market_revision = revision
+	resident_market_tracks = tracks
+	resident_market_tickets = tickets
+	# Existing reliable apply_world follows on the same lane and emits changed
+	# with the correct queue bounds; never redraw a new ticket with stale bounds.
+
+func apply_resident_market_motion(tracks: Dictionary, revision: int) -> void:
+	if revision!=_resident_market_revision:
+		return
+	var was_ready := _resident_market_slot_ready()
+	resident_market_tracks = tracks
+	resident_market_changed.emit()
+	if was_ready!=_resident_market_slot_ready():
+		changed.emit()
+
+func _send_world(persist := true) -> void:
 	_refresh_queue_preview()
-	if store and not store.save_world(self):
+	if persist and store and not _save_session_world():
 		status.emit("Не удалось записать автосохранение.")
 	if positions.size() > 1:
-		apply_world.rpc(water, tokens, fullness, cups, booth_users, pump_built, buckets, cargo, trade_mode, tank_units, tank_level, register_tokens, served_count, trade_quota_ml, register_level, intro_grant_paid, trade_intro_enabled, event_order_id, event_kind, event_remaining_ms, ocean_used_km3, ocean_used_ml, trade_queue_visible, trade_queue_wait_ms, photo_participants_mask, trade_photo_boost_percent, trade_photo_remaining_ms, trade_scientist_target_ml(), [trade_tool_tier(0), trade_tool_tier(1)], market, market_pipe_ready_ml, _market_head_wait, survey_mask, courier_done, courier_remaining_ms, tourism, resort, resort_credits, scoop_masks, scoop_equipped, odd_orders, odd_remaining_ms, odd_attempt, attractions, residents, resident_ship_level, resident_voyage_ms, spicy_stall_level, thirst_weather)
+		if _resident_market_channel != null:
+			_resident_market_revision += 1
+			_resident_market_channel.snapshot.rpc(resident_market_tracks,resident_market_tickets,_resident_market_revision)
+		# Existing peers treat this as their ordinary market dictionary; only
+		# feature-aware peers consume the optional key. Never persist the advert.
+		var wire_market := market.duplicate()
+		var tourism_wire := tourism.duplicate(false)
+		if trade_mode:
+			wire_market[POSTCARD_WIRE_KEY] = postcard_mask()
+			tourism_wire[Hand.WIRE] = [Hand.pack(_hands), _hands[0].revision,_hands[1].revision]
+			if _day_clock != null:
+				tourism_wire["_day_clock_v1"] = _day_clock.offer()
+			if _resident_market_channel != null:
+				tourism_wire[ResidentMarketChannel.Compact.OFFER] = true
+		apply_world.rpc(water, tokens, fullness, cups, booth_users, pump_built, buckets, cargo, trade_mode, tank_units, tank_level, register_tokens, served_count, trade_quota_ml, register_level, intro_grant_paid, trade_intro_enabled, event_order_id, event_kind, event_remaining_ms, ocean_used_km3, ocean_used_ml, trade_queue_visible, trade_queue_wait_ms, photo_participants_mask, trade_photo_boost_percent, trade_photo_remaining_ms, trade_scientist_target_ml(), [trade_tool_tier(0), trade_tool_tier(1)], wire_market, market_pipe_ready_ml, _market_head_wait, survey_mask, courier_done, courier_remaining_ms, tourism_wire, resort, resort_credits, scoop_masks, scoop_equipped, odd_orders, odd_remaining_ms, odd_attempt, attractions, residents, resident_ship_level, resident_voyage_ms, spicy_stall_level, thirst_weather, plot_lots)
 	changed.emit()
 
 @rpc("authority", "call_remote", "reliable")
-func apply_world(amount: int, wallet: int, levels: Array, equipment: Array, booths: Array, pump: bool, containers: Array, loads: Array, trade: bool, tank: int, upgrade: int, till: int, served: int, quota: int, till_level: int, grant_paid: bool, use_intro: bool, pending_order: int, pending_kind: int, remaining_ms: int, ocean_km3: int, ocean_ml: int, visible: int, wait_ms: int, photo_mask: int, boost_percent: int, boost_remaining_ms: int, scientist_target: int, personal_tiers: Array, market_state: Dictionary, line_ml: int, head_wait: float, surveyed: int, delivered: int, delivery_ms: int, tourism_state: Dictionary, resort_state: Dictionary, resort_funds: int, owned_scoops: Array, equipped_scoops: Array, odd_state: Dictionary, odd_clock: int, odd_ticket: int, attraction_levels: Dictionary, resident_styles: Array, ship_level: int, ferry_clock: int, food_level: int, weather_id: int) -> void:
+func apply_world(amount: int, wallet: int, levels: Array, equipment: Array, booths: Array, pump: bool, containers: Array, loads: Array, trade: bool, tank: int, upgrade: int, till: int, served: int, quota: int, till_level: int, grant_paid: bool, use_intro: bool, pending_order: int, pending_kind: int, remaining_ms: int, ocean_km3: int, ocean_ml: int, visible: int, wait_ms: int, photo_mask: int, boost_percent: int, boost_remaining_ms: int, scientist_target: int, personal_tiers: Array, market_state: Dictionary, line_ml: int, head_wait: float, surveyed: int, delivered: int, delivery_ms: int, tourism_state: Dictionary, resort_state: Dictionary, resort_funds: int, owned_scoops: Array, equipped_scoops: Array, odd_state: Dictionary, odd_clock: int, odd_ticket: int, attraction_levels: Dictionary, resident_styles: Array, ship_level: int, ferry_clock: int, food_level: int, weather_id: int, lot_stages: Array) -> void:
 	water = amount
 	tokens = wallet
 	pump_built = pump
@@ -1524,13 +2364,31 @@ func apply_world(amount: int, wallet: int, levels: Array, equipment: Array, boot
 		for i in 2:
 			scoop_masks[i] = ScoopGear.normalize_mask(owned_scoops[i])
 			scoop_equipped[i] = ScoopGear.normalize_equipped(scoop_masks[i], int(personal_tiers[i]), equipped_scoops[i])
-	market = market_state
+	var hands_wire:Variant=tourism_state.get(Hand.WIRE)
+	if trade and hands_wire is Array and hands_wire.size()==3 and hands_wire[1] is int and hands_wire[2] is int and Hand.validate(hands_wire[0],scoop_masks,personal_tiers,scoop_equipped):
+		_hands=Hand.unpack(hands_wire[0])
+		_hands[0].revision=hands_wire[1]
+		_hands[1].revision=hands_wire[2]
+	else:
+		_restore_hands(null)
+	var advertised: Variant = market_state.get(POSTCARD_WIRE_KEY)
+	_postcard_remote_enabled = trade and Postcard.valid_mask(advertised)
+	_postcard.mask = Postcard.normalize_mask(advertised) if _postcard_remote_enabled else 0
+	market = market_state.duplicate()
+	market.erase(POSTCARD_WIRE_KEY)
+	if trade and _resident_market_channel != null:
+		_resident_market_channel.compact.accept_offer(tourism_state.get(ResidentMarketChannel.Compact.OFFER))
+	# Day data is an independent optional feature; the ordinary codec
+	# strips it from the stored tourism ranks.
+	if trade and _day_clock != null:
+		_day_clock.accept_offer(tourism_state.get("_day_clock_v1"))
 	tourism = Tourism.normalize(tourism_state) if trade else Tourism.initial()
 	resort = Infrastructure.normalize(resort_state) if trade else Infrastructure.initial()
 	resort_credits = Infrastructure.normalize_credits(resort_funds) if trade else 0
 	market_pipe_ready_ml = line_ml
 	_market_head_wait = head_wait
 	survey_mask = surveyed
+	plot_lots = BuildLots.normalize(lot_stages, trade)
 	courier_done = delivered
 	courier_remaining_ms = delivery_ms
 	odd_orders = OddOrders.normalize(odd_state) if trade else OddOrders.initial()

@@ -11,6 +11,8 @@ var indicator: MeshInstance3D
 var last_units := -1
 var last_capacity := -1
 var displayed_level := 0
+var _cap_hinge: Node3D
+var _cap_motion: Tween
 var level_badge: Label3D
 var level_plate: StandardMaterial3D
 var reinforcement: Array[Node3D] = []
@@ -18,8 +20,13 @@ var prestige_hardware: Array[Node3D] = []
 const FRAME_LEVELS := [2, 5, 8]
 const LEVEL_PAINTS := [Color("#486264"), Color("#976740"), Color("#3d777a"), Color("#a67542")]
 
+# Use the same physical datum for barrel, cap, gauge, water and collision centre.
+static func site() -> Vector3:
+	var frame := Balance.TRADE_TANK + Vector2(-0.32, -0.30)
+	return Vector3(frame.x, preload("res://gameplay/open_map.gd").ground_y(frame), frame.y)
+
 func _ready() -> void:
-	position = Vector3(Balance.TRADE_TANK.x - 0.32, 0.0, Balance.TRADE_TANK.y - 0.30)
+	position = site()
 	var navy := _material(Color("#25474f"), 0.71)
 	var brass := _material(Color("#e1af65"), 0.38, 0.38)
 	var steel := _material(Color("#768e91"), 0.49, 0.34)
@@ -98,12 +105,17 @@ func _ready() -> void:
 		_round(Vector3(x, 0.125, 0.731), 0.008, 0.005, brass, AXIS)
 	# Reinforced fill cap on the lid, with hand-grip and rolled base.
 	_round(Vector3(0.0, 1.335, 0.0), 0.112, 0.024, navy)
-	_round(Vector3(0.0, 1.353, 0.0), 0.103, 0.018, enamel)
+	_cap_hinge = Node3D.new()
+	_cap_hinge.name = &"FillCapHinge"
+	_cap_hinge.position = Vector3(0.0, 1.351, -0.091)
+	add_child(_cap_hinge)
+	_round(Vector3(0.0, 0.002, 0.091), 0.103, 0.018, enamel, Vector3.UP, _cap_hinge)
+	_round(Vector3(0.0, 1.336, 0.003), 0.077, 0.011, navy)
 	for x in [-0.055, 0.055]:
-		_box(Vector3(0.022, 0.041, 0.038), Vector3(x, 1.379, 0), steel)
-	_box(Vector3(0.135, 0.026, 0.05), Vector3(0, 1.402, 0), inlay)
+		_box(Vector3(0.022, 0.041, 0.038), Vector3(x, 0.028, 0.091), steel, 0.0, _cap_hinge)
+	_box(Vector3(0.135, 0.026, 0.05), Vector3(0, 0.051, 0.091), inlay, 0.0, _cap_hinge)
 	for j in 4:
-		_box(Vector3(0.014, 0.003, 0.044), Vector3(-0.045 + 0.030 * j, 1.416, 0), navy)
+		_box(Vector3(0.014, 0.003, 0.044), Vector3(-0.045 + 0.030 * j, 0.065, 0.091), navy, 0.0, _cap_hinge)
 
 	_build_level_hardware(navy, steel, brass, pale)
 	_apply_level()
@@ -112,6 +124,22 @@ func _ready() -> void:
 		var capacity := last_capacity
 		last_units = -1
 		update_fill(units, capacity)
+
+func play_fill_accepted() -> void:
+	if not is_instance_valid(_cap_hinge):
+		return
+	if _cap_motion:
+		_cap_motion.kill()
+	_cap_motion = create_tween().set_trans(Tween.TRANS_SINE)
+	_cap_motion.tween_property(_cap_hinge, "rotation:x", -1.02, 0.24).set_ease(Tween.EASE_OUT)
+	_cap_motion.tween_interval(0.31)
+	_cap_motion.tween_property(_cap_hinge, "rotation:x", 0.0, 0.28).set_ease(Tween.EASE_IN_OUT)
+
+func reset_interaction_motion() -> void:
+	if _cap_motion:
+		_cap_motion.kill()
+	if is_instance_valid(_cap_hinge):
+		_cap_hinge.rotation.x = 0.0
 
 func set_level(level: int) -> void:
 	var safe_level := clampi(level, 0, 9)

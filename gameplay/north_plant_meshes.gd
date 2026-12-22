@@ -1,6 +1,7 @@
 extends RefCounted
 ## Embedded, vertex-coloured prototype palette. The placement layer owns all transforms.
 ## Every variant is one surface; no textures, scene nodes, animation or collisions.
+const CROWN_FINISH = preload("res://gameplay/north_canopy_finish.gdshader")
 
 static func meshes() -> Dictionary:
 	return {
@@ -16,8 +17,24 @@ static func _surface() -> SurfaceTool:
 	out.begin(Mesh.PRIMITIVE_TRIANGLES)
 	return out
 
-static func _finish(out: SurfaceTool) -> ArrayMesh:
+static func _finish(out: SurfaceTool, canopy: bool = false) -> ArrayMesh:
 	out.index()
+	if canopy:
+		var sc := ShaderMaterial.new()
+		sc.shader = CROWN_FINISH
+		# Godot chooses lower index arrays for distant tiles. This keeps the
+		# existing one shared surface and the same MultiMesh submission.
+		if ClassDB.can_instantiate(&"ImporterMesh"):
+			var generated := ClassDB.instantiate(&"ImporterMesh") as Resource
+			if generated and generated.has_method("generate_lods"):
+				generated.call("add_surface",Mesh.PRIMITIVE_TRIANGLES,out.commit_to_arrays(),[],{},sc)
+				generated.call("generate_lods",60.0,45.0,[])
+				var simplified := generated.call("get_mesh") as ArrayMesh
+				if simplified:
+					return simplified
+		# Export templates stripped of importer APIs use the trimmed base mesh.
+		out.set_material(sc)
+		return out.commit()
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 0.90
@@ -28,47 +45,136 @@ static func _finish(out: SurfaceTool) -> ArrayMesh:
 
 static func _wind_pine() -> ArrayMesh:
 	var out := _surface()
-	var a := Vector3.ZERO
-	var b := Vector3(0.10, 0.96, -0.02)
-	var c := Vector3(0.31, 1.83, -0.03)
-	var d := Vector3(0.66, 2.64, -0.05)
-	var bark := Color("#6a5550")
-	_branch(out, a, b, 0.13, 0.087, bark)
-	_branch(out, b, c, 0.087, 0.058, bark)
-	_branch(out, c, d, 0.058, 0.022, bark)
-	var pine := Color("#3d6853")
-	for i in 4:
-		var y := 1.49 + float(i) * 0.39
-		var m := 1.0 - float(i) * 0.136
-		var x := 0.38 + float(i) * 0.16
-		var z := 0.18 * sin(float(i) * 2.77)
-		var center := Vector3(x, y, z)
-		_branch(out, Vector3(x * 0.53, y - 0.22, -0.02), center,
-			0.054 * m, 0.028 * m, bark)
-		_cluster(out, center, Vector3(0.79, 0.27, 0.62) * m,
-			pine.lightened(0.024 * float(i)), float(i) * 1.83, 11)
-		if i < 3:
-			_cluster(out, center + Vector3(0.37, 0.08, 0.20 * cos(float(i))) * m,
-				Vector3(0.51, 0.24, 0.43) * m, Color("#4c7557"), 4.7 + float(i), 9)
-	_cluster(out, Vector3(0.92, 2.78, -0.08), Vector3(0.39, 0.27, 0.34), Color("#5d805d"), 4.1, 10)
-	return _finish(out)
+	var bark := Color("#6a5548")
+	var scrub := Color("#3d6753")
+	var stem: Array[Vector3] = [Vector3(0,-.045,0), Vector3(-.055,.25,.018), Vector3(-.018,.66,.033),
+		Vector3(.10,1.14,.056), Vector3(.26,1.64,.008), Vector3(.47,2.14,-.066),
+		Vector3(.63,2.56,-.11), Vector3(.78,2.82,-.10)]
+	_wood(out, stem, [.183,.118,.100,.081,.068,.050,.031,.011], bark, 8, .8)
+	_roots(out,bark,3.8,.24)
+	# Opposing shoots and a swept crown give a shelter-grown trunk rather than
+	# a vertical pile of identical green plates. Keep little gaps for sky.
+	_pine_arm(out, stem[3], Vector3(-.48,1.56,.23), Vector3(-.12,.13,.26),.64,.3, bark, scrub.darkened(.09))
+	_pine_arm(out, stem[4], Vector3(.62,1.84,.32), Vector3(.16,.13,.36),.79,1.9, bark, scrub)
+	_pine_arm(out, stem[4]+Vector3(.09,.22,-.02), Vector3(.67,2.08,-.43), Vector3(-.18,.12,-.20),.77,3.1, bark, scrub.lightened(.065))
+	_pine_arm(out, stem[5], Vector3(.25,2.52,.23), Vector3(.14,.08,.23),.59,4.4, bark, scrub.lightened(.075))
+	_crown(out, Vector3(.74,2.72,-.08), Vector3(.46,.305,.366), scrub.lightened(.125),5.4)
+	_crown(out, Vector3(.95,2.84,-.16), Vector3(.28,.225,.245), Color("#5d805c"), 6.1,8)
+	return _finish(out,true)
+
+static func _pine_arm(out: SurfaceTool, joint: Vector3, sweep: Vector3, fork_offset: Vector3,
+		size: float, seed_val: float, bark: Color, leaf: Color) -> void:
+	var direction := sweep-joint
+	var shoulder := joint + direction * .47 - Vector3.UP * .04
+	var elbow := sweep - direction * .18 - Vector3.UP*.14
+	var fork := sweep+fork_offset
+	_wood(out,[joint,shoulder,elbow,sweep],[.070*size,.050*size,.032*size,.008],bark,6,seed_val)
+	_wood(out,[shoulder,elbow.lerp(fork,.48),fork],[.044*size,.027*size,.006],bark,5,seed_val+1.6)
+	var yaw := atan2(direction.z,direction.x)
+	_crown(out,sweep,Vector3(.69,.36,.48)*size,leaf,seed_val,9,yaw)
+	_crown(out,fork,Vector3(.47,.35,.37)*size,leaf.lightened(.095),seed_val+1.25,8,yaw+.4)
 
 static func _juniper() -> ArrayMesh:
 	var out := _surface()
-	var bark := Color("#765c4b")
-	var joint := Vector3(-0.15, 0.84, 0.03)
-	_branch(out, Vector3.ZERO, joint, 0.15, 0.105, bark)
-	for i in 5:
-		var phase := float(i) * 2.399
-		var radius := 0.59 if i < 4 else 0.22
-		var center := Vector3(cos(phase)*radius, 1.48 + 0.16 * float(i), sin(phase)*radius)
-		_branch(out, joint, center, 0.075, 0.025, bark)
-		_cluster(out, center, Vector3(0.72, 0.49, 0.66),
-			Color("#497357").lerp(Color("#617958"), float(i) / 5.0), phase, 11)
-		if i < 4:
-			_cluster(out, center + Vector3(cos(phase)*0.46, 0.16, sin(phase)*0.36),
-				Vector3(0.45, 0.32, 0.42), Color("#507867"), phase + 1.8, 9)
-	return _finish(out)
+	var bark := Color("#725846")
+	var base := Vector3(0,-.04,0)
+	var joint := Vector3(-.09,.75,.03)
+	_wood(out,[base,Vector3(-.034,.23,.012),Vector3(-.085,.47,.04),joint,Vector3(.025,1.06,.02)],
+		[.188,.133,.115,.091,.065],bark,8,2.1)
+	_roots(out,bark,1.9,.26)
+	var shade := Color("#426b53")
+	var lit := Color("#668556")
+	for i in 4:
+		var az := float(i)*2.399+.3
+		var side := Vector3(cos(az),0,sin(az))
+		var tangent := Vector3(-side.z,0,side.x)
+		var drift: float = [.57,.50,.70,.41][i]
+		var y: float = [1.50,1.73,1.43,1.95][i]
+		var top := side*drift+Vector3.UP*y
+		var fork := top+side*(.21+.035*sin(az))+tangent*.138+Vector3.UP*(.12+.05*cos(az))
+		var shoulder := (joint+Vector3.UP*.19).lerp(top,.46)-side*.09
+		_wood(out,[joint,shoulder,top+Vector3.DOWN*.195,top],[.094,.068,.039,.013],bark,6,az)
+		_wood(out,[shoulder,top.lerp(fork,.62)+Vector3.DOWN*.21,fork],[.048,.025,.006],bark,5,az+1.2)
+		var hue := shade.lerp(lit,.21+.18*sin(az*1.39)+float(i)*.055)
+		_crown(out,top,Vector3(.63,.52+.07*cos(az),.507),hue,az,9,az)
+		_crown(out,fork,Vector3(.385,.31+.045*sin(az),.327),hue.lightened(.08),az+1.4,8,az)
+	var top := Vector3(-.20,2.22,.04)
+	_wood(out,[joint,Vector3(.025,1.27,.086),Vector3(-.068,1.81,-.019),top],
+		[.092,.071,.047,.011],bark,8,4.9)
+	_crown(out,top,Vector3(.52,.44,.504),Color("#567c56"),5.9)
+	_crown(out,top+Vector3(.23,.115,.08),Vector3(.32,.33,.31),Color("#648358"),6.7,8)
+	return _finish(out,true)
+
+static func _roots(out: SurfaceTool, bark: Color, offset: float, reach: float) -> void:
+	for i in 3:
+		var az := float(i)*2.106+offset
+		var side := Vector3(cos(az),0,sin(az))
+		_wood(out,[Vector3.UP*.125+side*.074,side*.178,side*(reach+.048*sin(az))+Vector3.DOWN*.036],
+			[.067,.041,.013],bark.darkened(.07),5,az)
+
+# Shared rings at the turning joints avoid gaps and cylinders stacked like
+# blocks. Color grain follows each branch and the trunk narrows organically.
+static func _wood(out: SurfaceTool, points: Array[Vector3], radii: Array, bark: Color, sides: int, phase: float) -> void:
+	out.set_uv2(Vector2.ZERO)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	for i in points.size():
+		var axis := (points[mini(i+1,points.size()-1)]-points[maxi(i-1,0)]).normalized()
+		var u := axis.cross(Vector3.FORWARD).normalized() if absf(axis.z)<.88 else axis.cross(Vector3.RIGHT).normalized()
+		var v := axis.cross(u)
+		for j in sides:
+			var a := TAU*float(j)/float(sides)
+			var n := u*cos(a)+v*sin(a)
+			var relief := cos(a*3.+phase+.48*float(i))*.081+sin(a*5.+phase*.8)*.04
+			var base := bark.lerp(Color("#a28462"),.19+.129*sin(a*2.+phase)+.062*cos(float(i)*1.5+a))
+			vertices.append(points[i]+n*float(radii[i])*(1.+relief))
+			normals.append((n+axis*.075).normalized())
+			colors.append(base.darkened(.11+(.10 if i==0 else .03)*(.6+.4*sin(a*4.+phase))))
+	for i in points.size()-1:
+		for j in sides:
+			var a := i*sides+j
+			var b := i*sides+(j+1)%sides
+			var c := a+sides
+			var d := b+sides
+			_tri(out,vertices[a],vertices[b],vertices[c],normals[a],normals[b],normals[c],colors[a],colors[b],colors[c])
+			_tri(out,vertices[b],vertices[d],vertices[c],normals[b],normals[d],normals[c],colors[b],colors[d],colors[c])
+
+# A light, irregular crown with different silhouettes and sun-warmed tips.
+# Keep the tiny gaps between neighbouring volumes; no transparencies, extra
+# materials, atlas, or heavyweight shader in the instanced woods.
+static func _crown(out: SurfaceTool, center: Vector3, radii: Vector3, leaf: Color, seed_val: float,
+		sides: int = 9, yaw: float = 0.0) -> void:
+	var rings := 4 if sides <= 8 else 5
+	out.set_uv2(Vector2.RIGHT)
+	var pts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var twist := Basis(Vector3.UP,-yaw)
+	for i in rings+1:
+		for j in sides:
+			var phi := PI*float(i)/rings
+			var theta := TAU*float(j)/float(sides)+.22*float(i%2)+.18*seed_val
+			var dir := Vector3(cos(theta)*sin(phi), cos(phi), sin(theta)*sin(phi))
+			var puff := sin(dir.x*7.7+dir.z*4.8+dir.y*2.6+seed_val)*.088+cos(dir.z*6.2-dir.x*4.+dir.y*4.4+seed_val*1.8)*.064
+			var small := sin(dir.x*12.+dir.z*13.+dir.y*6.2+seed_val)*.041
+			var local := dir*radii*(1.+puff+small)
+			local.x += radii.x*(.10*dir.y+.08*dir.y*dir.y)
+			pts.append(center+twist*local)
+			normals.append(twist*(dir/radii+Vector3(puff,small,-puff)*.46).normalized())
+			var vein := sin(dir.z*9.1-dir.x*4.6+dir.y*13.4+seed_val)
+			var fresh := clampf(.52+dir.y*.285+vein*.12+puff*.82,0.,1.)
+			colors.append(leaf.darkened(.20).lerp(leaf.lerp(Color("#88a66a"),.29),fresh))
+	for i in rings:
+		for j in sides:
+			var a := i*sides+j
+			var b := i*sides+(j+1)%sides
+			var c := a+sides
+			var d := b+sides
+			if i>0:
+				_tri(out,pts[a],pts[b],pts[c],normals[a],normals[b],normals[c],colors[a],colors[b],colors[c])
+			if i<rings-1:
+				_tri(out,pts[c],pts[b],pts[d],normals[c],normals[b],normals[d],colors[c],colors[b],colors[d])
 
 static func _salt_shrub() -> ArrayMesh:
 	var out := _surface()

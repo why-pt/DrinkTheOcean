@@ -81,7 +81,7 @@ func _compat_load(host: Session, old_store: Session.WorldStore, baseline: Dictio
 		"register_tokens": 511 * Token, "tokens": 765 * Token,
 		"market": {"stall":2,"ad":3,"route":0,"built":4,"filter":2,"pressure":57}
 	}, true)
-	var file := FileAccess.open(old_store._path(1), FileAccess.WRITE)
+	var file := FileAccess.open(old_store._legacy_path(1), FileAccess.WRITE)
 	if not file:
 		_require(false, "write legacy save fixture")
 		return
@@ -95,7 +95,7 @@ func _compat_load(host: Session, old_store: Session.WorldStore, baseline: Dictio
 		_require(rewritten.get("version") == 19 and rewritten.get("revision") == 8 and rewritten.get("market") == raw.market and rewritten.get("trade_tool_tiers") == [0,3], "legacy save upgrades to v19 without resetting progress")
 
 func _run() -> void:
-	_require(Session.PROTOCOL == 22 and Session.WorldStore.CURRENT_VERSION == 19, "protocol 22/schema 19")
+	_require(Session.PROTOCOL == 24 and Session.WorldStore.CURRENT_VERSION == 21, "protocol 24/schema 21")
 	for prices: Array in [Rules.TOOL_PRICES, Balance.TRADE_TANK_PRICES, Rules.TILL_PRICES, Growth.STALL_PRICES]:
 		_require(prices.size() == 9, "four original Lv1 lines each have 9 paid transitions")
 	for prices: Array in [Growth.AD_PRICES, Growth.FILTER_PRICES]:

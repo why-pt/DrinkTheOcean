@@ -1,7 +1,8 @@
 extends Node3D
-## East Cove lodging: visual exteriors only; Session owns the rank.
-const SITES: Array[Vector2] = [Vector2(8.4,8.0),Vector2(12.0,7.8),Vector2(14.1,10.3),Vector2(10.3,11.6)]
-const YAW := [0.22,-0.10,-0.40,0.30]
+## Mainland village exteriors. Session owns the unchanged lodging rank.
+const Layout = preload("res://gameplay/isle_housing_layout.gd")
+const SITES = Layout.SITES
+const YAW = Layout.YAW
 const PAINT := ["#477672","#a5624b","#547785","#8c714d"]
 var stages: Array[Node3D] = []
 var _level := -1
@@ -75,12 +76,12 @@ func _assemble(height_at: Callable) -> void:
 		_box(home,Vector3(0.43,0.646,-0.87),Vector3(0.66,0.065,0.15),timber)
 		_box(home,Vector3(-0.38,-0.04,-1.035),Vector3(0.83,0.11,0.28),timber)
 	for i in range(2):
-		var p := SITES[i]+Vector2(1.40,-0.82)
+		var p := Layout.local_point(i, Vector2(1.40,-.82))
 		var flag := _group(stages[8],Vector3(p.x,height_at.call(p),p.y),0.20,"CabinFlag%d" % (i+1))
 		_box(flag,Vector3(0,0.95,0),Vector3(0.056,1.90,0.056),timber)
 		_box(flag,Vector3(0.23,1.64,0),Vector3(0.45,0.27,0.025),_mat(PAINT[i])).rotation.z = -0.08
 		_box(flag,Vector3(0.23,1.64,-0.018),Vector3(0.42,0.042,0.012),white).rotation.z = -0.08
-	var p := SITES[0]+Vector2(0.10,-1.27)
+	var p := Layout.local_point(0, Vector2(.10,-1.27))
 	var porch := _group(stages[9],Vector3(p.x,height_at.call(p),p.y),YAW[0],"CabinPorch")
 	_box(porch,Vector3(0,0.16,0),Vector3(1.64,0.12,0.66),timber)
 	for x in [-0.72,0.72]:

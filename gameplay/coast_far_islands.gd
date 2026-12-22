@@ -7,6 +7,12 @@ const LEFT_RIDGE: Array[float] = [0.09,0.38,0.67,1.10,1.62,2.34,1.99,1.29,1.55,1
 const RIGHT_RIDGE: Array[float] = [0.08,0.25,0.55,0.84,1.18,1.03,1.58,2.11,1.72,1.31,0.97,0.48,0.09]
 const LOW_RIDGE: Array[float] = [0.06,0.21,0.51,0.58,0.86,0.71,0.48,0.54,0.42,0.27,0.16,0.07,0.06]
 
+# These are authored distance colors, not physical lights. Retain the same
+# unlit material, vertex contrast and fog, while grading the base colors.
+const NIGHT_HAZE_REDUCTION: Array[float] = [0.07, 0.18, 0.13]
+var _ridge_materials: Array[StandardMaterial3D] = []
+var _day_albedo: Array[Color] = []
+
 func _ready() -> void:
 	var distant := _begin()
 	_ridge(distant, Vector2(-24.4, -59.0), Vector2(9.8, 2.4), LEFT_RIDGE, 1.06, 0.6)
@@ -22,6 +28,13 @@ func _ready() -> void:
 	_ridge(shoals, Vector2(-14.21, -50.2), Vector2(2.8, 1.65), LOW_RIDGE, 0.72, 4.5)
 	_ridge(shoals, Vector2(18.2, -48.4), Vector2(2.5, 1.53), LOW_RIDGE, 0.78, 4.2)
 	_commit(shoals, "Low_Shoals", Color("#82a5ae"))
+
+func set_day_grade(daylight: float, haze: Color) -> void:
+	for i in _ridge_materials.size():
+		var dark := haze.darkened(NIGHT_HAZE_REDUCTION[i])
+		var color := dark.lerp(_day_albedo[i],daylight)
+		if _ridge_materials[i].albedo_color != color:
+			_ridge_materials[i].albedo_color = color
 
 func _begin() -> SurfaceTool:
 	var surface := SurfaceTool.new()
@@ -77,6 +90,8 @@ func _triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void
 func _commit(surface: SurfaceTool, title: String, tint: Color) -> void:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = tint
+	_day_albedo.append(tint)
+	_ridge_materials.append(material)
 	material.vertex_color_use_as_albedo = true
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED

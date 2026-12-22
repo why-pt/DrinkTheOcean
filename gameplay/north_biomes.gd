@@ -1,7 +1,13 @@
 extends Node3D
 ## Region-authored vegetation for the expanded north. Does not own land, activities,
 ## saves, collisions or the starter coast. Add under an identity TradeIsland.
+const Housing = preload("res://gameplay/isle_housing_layout.gd")
 const Map = preload("res://gameplay/open_map.gd")
+const Postcard = preload("res://economy/isle_photo_postcard.gd")
+const WestRing = preload("res://gameplay/isle_west_ring.gd")
+const FarWalks = preload("res://gameplay/far_walk_dressing.gd")
+const SouthTerrace = preload("res://gameplay/south_terrace_layout.gd")
+const BuildLots = preload("res://economy/isle_build_lots.gd")
 const MESH_PATH := "res://gameplay/north_plant_meshes.gd"
 const BATCH_SIZE := 27.0
 const MIN_NORTH := 24.0
@@ -81,6 +87,7 @@ var _counts := PackedInt32Array([0, 0, 0, 0, 0])
 var _back_dune_count := 0
 var _rng := RandomNumberGenerator.new()
 var _route_cells := {}
+var _housing_clearance: Array[Vector3] = []
 var _plants_occupied := {}
 var _batches := {}
 var _available := {}
@@ -103,6 +110,7 @@ func build(variants: Dictionary) -> void:
 	_reset_layout()
 	_available = variants
 	_rng.seed = layout_seed
+	_housing_clearance = Housing.scenery_clearance()
 	_cache_routes()
 	for i in WOODS.size():
 		_patch(0, WOODS[i], 52, i)
@@ -118,6 +126,7 @@ func build(variants: Dictionary) -> void:
 	for i in FLOWER_POCKETS.size():
 		_patch(4, FLOWER_POCKETS[i], 35, i + 200)
 	_dune_back_bands()
+	_trim_local_clearances()
 	_emit_batches()
 
 func _reset_layout() -> void:
@@ -235,10 +244,18 @@ func _slope_supported(at: Vector2, height: float, limit: float) -> bool:
 	return maxf(dx, dz) <= limit * 0.6
 
 func _excluded(at: Vector2, kind: int) -> bool:
+	if Postcard.blocks_scatter(at, 1.85 if kind == 0 else 0.30):
+		return true
+	if BuildLots.in_reserved_footprint(at, 1.85 if kind == 0 else 0.22):
+		return true
 	for landmark in LANDMARKS:
 		if at.distance_squared_to(Vector2(landmark.x, landmark.y)) < landmark.z * landmark.z:
 			return true
 	for zone in activity_exclusions:
+		var radius := zone.z + (1.55 if kind == 0 else (0.65 if kind == 1 else 0.27))
+		if at.distance_squared_to(Vector2(zone.x, zone.y)) < radius * radius:
+			return true
+	for zone in _housing_clearance:
 		var radius := zone.z + (1.55 if kind == 0 else (0.65 if kind == 1 else 0.27))
 		if at.distance_squared_to(Vector2(zone.x, zone.y)) < radius * radius:
 			return true
@@ -253,7 +270,7 @@ func _excluded(at: Vector2, kind: int) -> bool:
 	return false
 
 func _cache_routes() -> void:
-	for anchors: Array in PATH_ANCHORS:
+	for anchors: Array in PATH_ANCHORS + Housing.routes():
 		for i in range(anchors.size() - 1):
 			var before: Vector2 = anchors[maxi(i - 1, 0)]
 			var left: Vector2 = anchors[i]
@@ -284,6 +301,27 @@ func _reserve_spacing(at: Vector2, kind: int) -> bool:
 	occupied.append(at)
 	_plants_occupied[key] = occupied
 	return true
+
+func _trim_local_clearances() -> void:
+	# Preserve the generator's seeded sequence everywhere outside the new
+	# trail, so plots, resident paths and unrelated groves do not rearrange.
+	for key: Vector4i in _batches.keys():
+		var keep: Array=[]
+		for t: Transform3D in _batches[key]:
+			if _clears_plant(Vector2(t.origin.x,t.origin.z),key.z):
+				_counts[key.z]-=1
+			else:
+				keep.append(t)
+		if keep.is_empty():
+			_batches.erase(key)
+		else:
+			_batches[key]=keep
+	_positions = _positions.filter(func(data:Dictionary)->bool:
+		return not _clears_plant(data.position,int(data.kind)))
+
+func _clears_plant(at:Vector2,kind:int)->bool:
+	var margin := 1.85 if kind == 0 else (0.62 if kind == 1 else 0.19)
+	return WestRing.clears_plant(at,kind) or SouthTerrace.scenery_excluded(at,margin) or FarWalks.clears_plant(at,1.52 if kind==0 else .73)
 
 func _emit_batches() -> void:
 	for key: Vector4i in _batches:

@@ -1,5 +1,6 @@
 extends RefCounted
 ## Island-local geometry shared by renderer, server movement, fauna and set dressing.
+const ActorContact = preload("res://gameplay/actor_contact.gd")
 const VIEW_MIN := Vector2(-76, -20)
 const VIEW_MAX := Vector2(76, 138)
 const SHORE_SLOPE := 0.31
@@ -147,7 +148,7 @@ static func _can_step(from: Vector2, target: Vector2, surface_y: float) -> bool:
 	# If the rising tide catches a player beyond the new limit, retreat remains legal.
 	return not _blocked_by_rock(target) and not walkable(from, surface_y) and ground_y(target) > ground_y(from) + 0.0001
 
-static func walk(from: Vector2, toward: Vector2, surface_y: float = TIDE_FULL) -> Vector2:
+static func walk(from: Vector2, toward: Vector2, surface_y: float = TIDE_FULL, obstacles: Array = [], foot_offset: float = 0.0) -> Vector2:
 	if not from.is_finite() or not toward.is_finite():
 		return from
 	var pending := (toward - from).limit_length(2.4)
@@ -155,7 +156,17 @@ static func walk(from: Vector2, toward: Vector2, surface_y: float = TIDE_FULL) -
 	var unit := pending / count
 	var at := from
 	for i in count:
-		at = _step(at, at + unit, surface_y)
+		var next := at + unit
+		if not obstacles.is_empty():
+			next = ActorContact.solve(at, next, obstacles, foot_offset)
+		var terrain_next := _step(at, next, surface_y)
+		# Terrain sliding projects the endpoint onto an axis. This new path must
+		# not enter a prop even if the original diagonal touched neither.
+		if not obstacles.is_empty() and not terrain_next.is_equal_approx(next):
+			var safe := ActorContact.solve(at, terrain_next, obstacles, foot_offset)
+			at = safe if _can_step(at, safe, surface_y) else at
+		else:
+			at = terrain_next
 	return at
 
 static func _step(from: Vector2, toward: Vector2, surface_y: float) -> Vector2:

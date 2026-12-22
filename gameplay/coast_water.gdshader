@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_back, unshaded;
+render_mode cull_back, unshaded, fog_disabled;
 
 uniform float tide = -0.29;
 uniform sampler2D terrain_distance: filter_linear, repeat_disable;
@@ -44,6 +44,8 @@ float thin_light(float signal, float half_width) {
 uniform vec3 harbor_sun_direction = vec3(-0.287, 0.866, 0.410);
 uniform vec3 high_sky_color : source_color = vec3(0.27, 0.57, 0.78);
 uniform vec3 sunlight_color : source_color = vec3(1.0, 0.895, 0.745);
+uniform float water_daylight = 1.0;
+uniform float solar_glint = 1.0;
 
 // Recover the local outward direction from the existing sampled distance.
 // No extra reads; stable fallback for pixels looking along a cliff/silhouette.
@@ -119,7 +121,7 @@ void fragment() {
 	float far_water = 1.0 - exp(-depth * 0.065);
 	color = mix(color, ocean, far_water * smoothstep(0.94, 4.4, depth));
 	float trough = mix(sin(phase_a) * 0.65 + sin(phase_b) * 0.35, sin(shoal_phase), shallow_packets * 0.66) * spread * distance_falloff;
-	color += vec3(0.016, 0.043, 0.050) * trough * smoothstep(0.13, 1.6, depth);
+	color += vec3(0.016, 0.043, 0.050) * mix(.26,1.0,water_daylight) * trough * smoothstep(0.13, 1.6, depth);
 
 	// Diffuse texture only: wind-combed patches stretched along a shared current
 	// with different lengths in sheltered and exposed areas. No new wave normals,
@@ -134,7 +136,7 @@ void fragment() {
 	float texture_mix = sample_fade * surface_band * mix(0.46, 1.0, spread);
 	float swept = smoothstep(0.36, 0.77, grain) - 0.44;
 	float breaks = (lace - 0.5) * (0.32 + 0.34 * flecks);
-	color += (vec3(0.027, 0.056, 0.069) * swept + vec3(0.019, 0.037, 0.045) * breaks) * texture_mix;
+	color += (vec3(0.027, 0.056, 0.069) * swept + vec3(0.019, 0.037, 0.045) * breaks) * texture_mix * mix(.20,1.0,water_daylight);
 	// Dim bottom caustics: maintain silhouettes of fish and ray on the opaque sea.
 	vec2 uv = p * 3.18 + vec2(t * 0.122, -t * 0.091);
 	vec2 bend = vec2(roll - 0.5, spread - 0.5) * 1.61;
@@ -142,7 +144,7 @@ void fragment() {
 	float ray_b = noise2(vec2(-uv.y, uv.x) * 1.13 + 13.2 - bend.yx);
 	float bed_fade = smoothstep(0.07, 0.38, depth) * (1.0 - smoothstep(1.04, 4.03, depth));
 	float caustic = thin_light(ray_a - ray_b, 0.013) * bed_fade * near_detail;
-	color = mix(color, vec3(0.81, 0.90, 0.75), caustic * mix(0.048, 0.126, flecks));
+	color = mix(color, mix(lagoon, vec3(0.81, 0.90, 0.75), water_daylight), caustic * mix(0.048, 0.126, flecks));
 
 	// Reflection looks along -view reflected about the small wave facets. It matches
 	// sky grade, not scene color. Low-angle facets reflect more than steep views.
@@ -164,8 +166,8 @@ void fragment() {
 	// A soft, broken sky reflection catches middle-distance crests before aerial haze.
 	float sky_facets = smoothstep(0.02, 0.24, max(0.0, -dot(slope, view.xz)));
 	sky_facets *= mix(0.4, 1.0, spread) * mid_detail * distance_falloff;
-	color = mix(color, mix(sky_sample, sunlight_color, 0.21), sky_facets * horizon_face * 0.126);
-	color = mix(color, sunlight_color, glint);
+	color = mix(color, mix(sky_sample, sunlight_color, 0.21*solar_glint), sky_facets * horizon_face * 0.126);
+	color = mix(color, sunlight_color, glint*solar_glint);
 
 	// Wash fronts oscillate around the true tidal line. A visible incoming crest
 	// moves coastward; the returning film stays thin and broken. No far-field foam.
@@ -182,7 +184,7 @@ void fragment() {
 		* (1.0 - smoothstep(0.011, 0.037 + aa, abs(retreat)));
 	float film = near_detail * (1.0 - smoothstep(0.075, 0.220, abs(front)))
 		* pocket * mix(0.34, 1.0, pulse_a);
-	color = mix(color, vec3(0.77, 0.87, 0.81), film * 0.15);
+	color = mix(color, mix(foam_color, vec3(0.77, 0.87, 0.81), water_daylight), film * 0.15);
 	float foam = near_detail * (front_band * mix(0.20, 0.86, pocket) * mix(0.61, 1.0, pulse_a)
 		+ outer_flecks * mix(0.14, 0.40, pulse_b));
 	float view_grazing = pow(1.0 - abs(view.y), 3.0);

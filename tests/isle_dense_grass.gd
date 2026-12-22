@@ -6,6 +6,7 @@ const Map = preload("res://gameplay/open_map.gd")
 const Cover = preload("res://gameplay/isle_grass_cover.gd")
 const Layout = preload("res://gameplay/isle_dense_grass_layout.gd")
 const Stream = preload("res://gameplay/isle_dense_grass.gd")
+const Lots = preload("res://economy/isle_build_lots.gd")
 const PORT := 35524
 const BASE_COUNT := 5129
 const EXTRA_COUNT := 507771
@@ -45,12 +46,16 @@ func _run() -> void:
 	s.open(true, "127.0.0.1", PORT, null, false, true)
 	require(s.peer != null and game.trade_active and world.visible, "actual Main entered trade world")
 	var base := world.find_child("IsleGrassObjects", true, false)
-	require(base != null and _active_instances(base) == BASE_COUNT, "previous 5129 broad-view grass plants retained")
+	var broad_count := _active_instances(base) if base != null else 0
+	require(broad_count >= 4500 and broad_count <= BASE_COUNT, "broad-view grass retained outside new development and lodging reserves")
+	if base != null:
+		for point: Vector3 in base.get_meta("placement_roots", PackedVector3Array()):
+			require(not Lots.in_reserved_footprint(Vector2(point.x, point.z)), "broad grass kept outside designated building pads")
 	await _check_dense(world)
 	for at: Vector2 in [Vector2(-32,48), Vector2(0,49), Vector2(36,46), Vector2(-8,100),
 			Session.DRINK_AT, Session.Balance.TRADE_TANK, Session.Balance.TRADE_REGISTER, Session.Balance.SHOP]:
 		require(Map.walkable(at) and Map.walkable(at+Vector2(0.20,0.20)), "activity and trade unchanged: %s" % at)
-	require(Session.PROTOCOL == 22 and s.survey_mask == 0 and s.courier_done == 0 and s.tokens == 0 and s.ocean_used_km3 == 0 and s.ocean_used_ml == 0, "grass creates no authoritative progression/water changes")
+	require(Session.PROTOCOL == 24 and s.survey_mask == 0 and s.courier_done == 0 and s.tokens == 0 and s.ocean_used_km3 == 0 and s.ocean_used_ml == 0, "grass creates no authoritative progression/water changes")
 	s.close("")
 	s.open(true, "127.0.0.1", PORT)
 	require(s.peer != null and not game.trade_active and not world.visible, "Classic circuit hides island")

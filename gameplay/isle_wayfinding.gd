@@ -2,14 +2,19 @@ extends RefCounted
 ## Low-key directional signs at trail decisions, distinct from endpoint names.
 ## Builder is cosmetic: no collision, player state, interaction or input.
 
+const Housing = preload("res://gameplay/isle_housing_layout.gd")
 const GROUP_NAME := &"IsleForkSigns"
 const SITES := [
-	{"id": &"StarterUplandFork", "at": Vector2(0.95,4.78), "approach": Vector2(2.12,3.54), "pivot": Vector2(2.35,4.20),
+	# Northeast shoulder: leave the market queue and the approaches clear.
+	{"id": &"StarterUplandFork", "at": Vector2(3.65,6.20), "approach": Vector2(2.12,3.54), "pivot": Vector2(2.35,4.20),
 		"ways": [["На холм", Vector2(1.92,5.85), Color("#315e57")],
 			["Восточная бухта", Vector2(4.55,4.81), Color("#315963")]]},
 	{"id": &"NorthlandWestFork", "at": Vector2(-8.18,33.10), "approach": Vector2(-7.23,30.0), "pivot": Vector2(-7.12,34.10),
 		"ways": [["Ветровой кряж", Vector2(-13.1,36.0), Color("#694b48")],
-			["Зелёная низина", Vector2(-2.44,40.12), Color("#375d4a")]]},
+			["Зелёная низина", Vector2(-2.44,40.12), Color("#375d4a")],
+			["Посёлок", Housing.JUNCTION, Color("#73594b")]]},
+	{"id": &"VillageTurn", "at": Housing.SIGN, "approach": Vector2(-3.52,38.70), "pivot": Housing.JUNCTION,
+		"ways": [["Посёлок", Housing.STREET[1], Color("#73594b")]]},
 	{"id": &"NorthlandCoveFork", "at": Vector2(-1.20,46.94), "approach": Vector2(-1.65,43.35), "pivot": Vector2(-0.15,48.92),
 		"ways": [["Дальняя бухта", Vector2(7.5,47.6), Color("#345b65")],
 			["Северный мыс", Vector2(-0.15,56.0), Color("#645738")]]}

@@ -25,6 +25,14 @@ var _stage_level := 0
 var _stage_art: Node3D
 var _register_level := 0
 var _register_art: Node3D
+var _cash_tray: Node3D
+var _receipt: Node3D
+var _tray_rest := Vector3.ZERO
+var _receipt_rest := Vector3.ZERO
+var _tray_coins: Array[MeshInstance3D] = []
+var _till_has_coins := false
+var _cash_motion: Tween
+var _receipt_motion: Tween
 
 func _ready() -> void:
 	var till := Vector3(Balance.TRADE_REGISTER.x, 0.0, Balance.TRADE_REGISTER.y)
@@ -40,15 +48,25 @@ func _ready() -> void:
 	_label("ВОДА", badge + Vector3(0.047, 0.004, 0.021), 35, 0.0025)
 
 	# Shallow counting tray on the counter; decorative tokens are not the balance.
-	var tray := kiosk + Vector3(0.03, 0.832, 0.20)
+	var tray := kiosk + Vector3(0.03, 0.832, 0.199)
+	_cash_tray = Node3D.new()
+	_cash_tray.name = &"SlidingCashTray"
+	_cash_tray.position = tray
+	_tray_rest = tray
+	add_child(_cash_tray)
+	var first_tray_piece := get_child_count()
 	_box(tray, Vector3(0.22, 0.031, 0.158), navy)
 	for x: float in [-0.102, 0.102]:
 		_box(tray + Vector3(x, 0.025, 0), Vector3(0.016, 0.026, 0.151), teal)
 	for z: float in [-0.072, 0.072]:
 		_box(tray + Vector3(0, 0.025, z), Vector3(0.219, 0.026, 0.015), teal)
 	for index in 3:
-		_disk(tray + Vector3(-0.055, 0.023 + index * 0.009, -0.013), 0.032, 0.008, gold)
-	_disk(tray + Vector3(0.04, 0.022, 0.020), 0.035, 0.009, gold)
+		_tray_coins.append(_disk(tray + Vector3(-0.055, 0.023 + index * 0.009, -0.013), 0.032, 0.008, gold))
+	_tray_coins.append(_disk(tray + Vector3(0.04, 0.022, 0.020), 0.035, 0.009, gold))
+	for piece in get_children().slice(first_tray_piece):
+		piece.reparent(_cash_tray, true)
+	_set_tray_coins(false)
+	_make_receipt(kiosk + Vector3(0.307, 0.832, 0.268))
 
 	# Mounted on the player-side left post, below the large CASHA sign.
 	# Keep this away from the NPC line on the right and above the keypad.
@@ -95,7 +113,7 @@ func _ready() -> void:
 
 	# Two inset approach indicators favor the player side, away from the NPC line.
 	for i in 2:
-		var step := till + Vector3(-0.09, 0.023, 0.70 + i * 0.33)
+		var step := _on_ground(till + Vector3(-0.48, 0, 0.50 + i * 0.31), .025)
 		_chevron(step, coral if i == 0 else teal)
 	_build_photo_markers(till)
 
@@ -118,6 +136,67 @@ func _printed_checkout_face(title: StringName, at: Vector3, size: Vector2, impri
 	add_child(face)
 
 ## Shelter, stall and shop use the same service counter and gameplay anchor.
+func _make_receipt(at: Vector3) -> void:
+	var printer := _finish("#394b4b", 0.74)
+	_box(at + Vector3(0, 0.019, -0.055), Vector3(0.115, 0.040, 0.09), printer)
+	_box(at + Vector3(0, 0.026, -0.010), Vector3(0.088, 0.006, 0.004), navy)
+	_receipt = Node3D.new()
+	_receipt.name = &"SaleReceipt"
+	add_child(_receipt)
+	_receipt.position = at
+	_receipt_rest = at
+	var size := get_child_count()
+	_box(at, Vector3(0.080, 0.003, 0.104), cream)
+	for i in 3:
+		_box(at + Vector3(-0.006, 0.0019, -0.014 + i * 0.018), Vector3(0.046 - 0.005 * i, 0.001, 0.003), teal)
+	for piece in get_children().slice(size):
+		piece.reparent(_receipt, true)
+	_receipt.hide()
+
+func update_till_art(tokens: int, sale: bool, collection: bool) -> void:
+	_till_has_coins = tokens > 0
+	if not is_instance_valid(_cash_tray):
+		return
+	if collection:
+		if _cash_motion:
+			_cash_motion.kill()
+		_set_tray_coins(true)
+		_cash_motion = create_tween().set_trans(Tween.TRANS_SINE)
+		_cash_motion.tween_property(_cash_tray, "position:z", _tray_rest.z + 0.068, 0.16).set_ease(Tween.EASE_OUT)
+		_cash_motion.tween_interval(0.13)
+		_cash_motion.tween_callback(func(): _set_tray_coins(_till_has_coins))
+		_cash_motion.tween_interval(0.18)
+		_cash_motion.tween_property(_cash_tray, "position:z", _tray_rest.z, 0.28).set_ease(Tween.EASE_IN_OUT)
+	elif not _cash_motion or not _cash_motion.is_running():
+		_set_tray_coins(_till_has_coins)
+	if sale and is_instance_valid(_receipt):
+		if _receipt_motion:
+			_receipt_motion.kill()
+		_receipt.position = _receipt_rest - Vector3.BACK * 0.057
+		_receipt.show()
+		_receipt_motion = create_tween()
+		_receipt_motion.tween_property(_receipt, "position:z", _receipt_rest.z + 0.038, 0.26)
+		_receipt_motion.tween_interval(1.3)
+		_receipt_motion.tween_property(_receipt, "position:z", _receipt_rest.z - 0.057, 0.14)
+		_receipt_motion.tween_callback(func():
+			_receipt.hide()
+		)
+
+func _set_tray_coins(shown: bool) -> void:
+	for piece in _tray_coins:
+		piece.visible = shown
+
+func reset_interaction_motion() -> void:
+	if _cash_motion:
+		_cash_motion.kill()
+	if _receipt_motion:
+		_receipt_motion.kill()
+	if is_instance_valid(_cash_tray):
+		_cash_tray.position = _tray_rest
+	if is_instance_valid(_receipt):
+		_receipt.hide()
+		_receipt.scale = Vector3.ONE
+
 func set_stall_level(level: int) -> void:
 	var next := clampi(level, 0, STAGE_NODES.size() - 1)
 	if next == _stage_level and is_instance_valid(_stage_art):
@@ -614,7 +693,7 @@ func _build_photo_markers(till: Vector3) -> void:
 	var frame := _finish("#26505c", 0.85)
 	frame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for index in 2:
-		var point := till + Vector3(-0.78 + index * 0.64, 0.019, 1.77)
+		var point := _on_ground(till + Vector3(-0.78 + index * 0.64, 0, 1.77), .028)
 		var field := _box(point, Vector3(0.44, 0.018, 0.44), frame)
 		field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		field.reparent(_photo_markers)
@@ -631,6 +710,10 @@ func _build_photo_markers(till: Vector3) -> void:
 		count.rotation.x = -PI * 0.5
 		count.reparent(_photo_markers)
 	_photo_markers.visible = _photo_active
+
+func _on_ground(at: Vector3, lift: float) -> Vector3:
+	at.y = preload("res://gameplay/open_map.gd").ground_y(Vector2(at.x, at.z)) - position.y + lift
+	return at
 
 func _chevron(at: Vector3, material: Material) -> void:
 	var left := _box(at + Vector3(-0.080, 0, 0.042), Vector3(0.22, 0.014, 0.065), material)

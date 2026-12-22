@@ -51,7 +51,7 @@ func _ledger(s: Session) -> Array:
 	return [s.ocean_used_km3, s.ocean_used_ml, s.tank_units, s.cargo.duplicate(), s.served_count, s.tokens, s.register_tokens]
 
 func _run() -> void:
-	_require(Session.PROTOCOL == 22, "market art supports current ENet protocol 22")
+	_require(Session.PROTOCOL == 24, "market art supports current ENet protocol 24")
 	_require(Session.DRINK_AT == Vector2(0,-2) and Balance.TRADE_TANK == Vector2(-2.5,-1) and Balance.TRADE_REGISTER == Vector2(2.5,-1) and Balance.SHOP == Vector2(0,2), "authoritative interaction anchors preserved")
 	for at: Vector2 in [Session.DRINK_AT, Balance.TRADE_TANK, Balance.TRADE_REGISTER, Balance.SHOP]:
 		_require(Map.walkable(at) and Map.walkable(at + Vector2(0.2,0.2)), "interaction remains reachable %s" % at)

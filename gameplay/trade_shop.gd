@@ -37,6 +37,7 @@ func setup(session: Node) -> void:
 	add_child(_panel)
 	_panel.close_requested.connect(hide_shop)
 	_panel.purchase_requested.connect(_purchase)
+	_panel.assign_hand_requested.connect(_assign_hand)
 	_panel.tab_changed.connect(_resize_panel)
 	_session.connect("changed", _refresh)
 	resized.connect(_resize_panel)
@@ -62,6 +63,14 @@ func _open_panel() -> void:
 		show()
 		opened.emit()
 	_panel.focus_first_action()
+	# Hidden tabs and purchase cards can settle their minimum size only in idle.
+	# Refit on first open with the current viewport, not the pre-layout minimum.
+	_refit_open_panel.call_deferred()
+
+func _refit_open_panel() -> void:
+	if not is_inside_tree() or not is_visible_in_tree() or not is_instance_valid(_panel) or not _panel.is_inside_tree():
+		return
+	_resize_panel()
 
 func hide_shop() -> void:
 	if visible:
@@ -83,6 +92,7 @@ func _resize_panel() -> void:
 	var maximum_height := 583.0 if _panel.is_growth_tab() else (515.0 if _panel.is_laptop_tab() else (510.0 if target_width >= 665.0 else 555.0))
 	_panel.size = Vector2(target_width, minf(maximum_height, maxf(300.0, size.y - 36.0)))
 	_panel.position = (size - _panel.size) * 0.5
+	_panel.reveal_focused_action_after_layout()
 
 func _session_available() -> bool:
 	return is_instance_valid(_session) and _session.peer != null and not _session.positions.is_empty()
@@ -90,6 +100,10 @@ func _session_available() -> bool:
 func _purchase(item_id: String, expected_level: int) -> void:
 	if visible and _session_available():
 		_session.purchase_local(item_id, expected_level)
+
+func _assign_hand(index:int,item:int)->void:
+	if visible and _session_available() and not _panel.is_laptop_tab() and _session.has_method("hand_assign_local"):
+		_session.hand_assign_local(index,item)
 
 func _refresh() -> void:
 	if not _session_available():
@@ -129,6 +143,11 @@ func _refresh() -> void:
 	var scoop_eq: int = _session.scoop_equipped[player]
 	var scoop_tier: int = _session.trade_tool_tier(player)
 	var scoop_cargo: int = _session.cargo[player]
+	if _session.has_method("hand_slots") and _session.has_method("hand_item_owned"):
+		var owned:Array=[]
+		for id:int in [1,2,3,4]:
+			if _session.hand_item_owned(player,id):owned.append(id)
+		_panel.set_hand_rack(_session.hand_slots(player),owned,scoop_tier,scoop_cargo>0)
 	for gear in [ScoopGear.BASE, ScoopGear.LADLE, ScoopGear.HOSE, ScoopGear.WATER_BAG]:
 		cards["scoop_%d" % gear] = _scoop_offer(gear, scoop_tier, scoop_mask, scoop_eq, scoop_cargo, tokens)
 	var attraction_state := Attractions.normalize(_session.attractions)

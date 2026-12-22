@@ -8,6 +8,10 @@ const Canvas = preload("cashier_canvas.png")
 static var _atlas: Image
 ## Physical sign-face override; fixed at construction, not used for live displays.
 var painted_face_size := Vector2.ZERO
+## Baked RGB artwork for fixed, individually styled boards. The text is still
+## kept for scripts and accessibility, but no second face is rendered.
+var painted_face_art: Texture2D
+var painted_face_depth := 0.014
 var painted_face_color := Color.TRANSPARENT
 var _face: MeshInstance3D
 var _box: BoxMesh
@@ -21,6 +25,8 @@ func _ready() -> void:
  layers = 0
  cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  sync()
+ if painted_face_art:
+  set_process(false)
 
 func _process(delta: float) -> void:
  _clock += delta
@@ -45,7 +51,7 @@ func sync() -> void:
   _face.mesh = _box
   _mat = ShaderMaterial.new()
   _mat.shader = PrintShader
-  _mat.set_shader_parameter("letter_mask",true)
+  _mat.set_shader_parameter("letter_mask",painted_face_art == null)
   _apply_ink()
   _face.material_override = _mat
   _face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -53,6 +59,12 @@ func sync() -> void:
  _face.visible = true
  _face.visibility_range_end = visibility_range_end
  _face.visibility_range_end_margin = visibility_range_end_margin
+ if painted_face_art and painted_face_size.x > 0.0 and painted_face_size.y > 0.0:
+  _box.size = Vector3(painted_face_size.x,painted_face_size.y,painted_face_depth)
+  _face.position.z = 0.0005 - painted_face_depth * 0.5
+  _mat.set_shader_parameter("sheet_size",painted_face_size)
+  _mat.set_shader_parameter("ink_map",painted_face_art)
+  return
  if not _atlas:
   _atlas = Atlas.get_image()
   if _atlas.is_compressed(): _atlas.decompress()
@@ -87,6 +99,8 @@ func sync() -> void:
  # Store stroke coverage; the material preserves live quote, warning and rank colors.
  if img.get_width() > 512:
   img.resize(512,maxi(8,roundi(float(h)*512.0/w)),Image.INTERPOLATE_LANCZOS)
+ # Linear R8 keeps sub-pixel coverage and uses 1/4 of the old RGBA storage.
+ img.convert(Image.FORMAT_R8)
  img.generate_mipmaps()
  var board_size := Vector2(maxf(.012,physical_width), maxf(.012,font_size * pixel_size * lines.size() * .99))
  if painted_face_size.x > 0.0 and painted_face_size.y > 0.0:
@@ -94,7 +108,7 @@ func sync() -> void:
  _box.size = Vector3(board_size.x,board_size.y,.014)
  _face.position.z = -.0065
  _mat.set_shader_parameter("sheet_size",board_size)
- _mat.set_shader_parameter("ink_map",ImageTexture.create_from_image(img))
+ _mat.set_shader_parameter("coverage_map",ImageTexture.create_from_image(img))
 
 func _apply_ink() -> void:
  _last_color = modulate

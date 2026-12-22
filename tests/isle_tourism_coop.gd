@@ -37,7 +37,7 @@ func _near(s: Session, guest: Session, point: Vector2) -> void:
 	_require(await _wait_until(func(): return guest.positions.has(id) and Vector2(guest.positions[id]).distance_to(point) < 0.1), "peer moved to %s" % point)
 
 func _run() -> void:
-	_require(Session.PROTOCOL == 22 and Session.WorldStore.CURRENT_VERSION == 19, "protocol 22/schema 19")
+	_require(Session.PROTOCOL == 24 and Session.WorldStore.CURRENT_VERSION == 21, "protocol 24/schema 21")
 	var host := Session.new()
 	host.name = "Session"
 	root.add_child(host)
@@ -173,7 +173,7 @@ func _compat_load(host: Session, old_store: Session.WorldStore, baseline: Dictio
 	var raw := baseline.duplicate(true)
 	raw.erase("tourism")
 	raw.merge({"version":14, "revision":7, "tokens":37*Token, "tank_units":9750, "survey_mask":5, "courier_done":2}, true)
-	var file := FileAccess.open(old_store._path(1), FileAccess.WRITE)
+	var file := FileAccess.open(old_store._legacy_path(1), FileAccess.WRITE)
 	_require(file != null, "write v14 fixture")
 	if file == null:
 		return
@@ -188,7 +188,7 @@ func _compat_load(host: Session, old_store: Session.WorldStore, baseline: Dictio
 
 func _ingress() -> void:
 	var route := BuyerWalk.harbor_entrance()
-	_require(route.size() >= 5 and Map.PIER.has_point(route[0]) and route[0].y < -5.0, "visitor begins on the physical pier")
+	_require(route.size() >= 5 and not Map.PIER.has_point(route[0]) and route[0].distance_to(Map.EAST_COVE) < 4.5, "ordinary visitor starts on the public East Cove path; only manifest passengers disembark")
 	_require(route[-1].distance_to(BuyerWalk.entrance(0)[-1]) < 0.1, "harbor uses unchanged checkout queue entry")
 	var max_rise := 0.0
 	for i in range(1, route.size()):
@@ -200,4 +200,4 @@ func _ingress() -> void:
 			_require(Map.walkable(target, surface) and Map.walk(point,target,surface).distance_to(target) < 0.002, "high-tide harbor walk step %s" % target)
 			max_rise = maxf(max_rise, absf(Map.foot_y(target) - Map.foot_y(point)))
 			point = target
-	_require(max_rise < 0.08, "pier entrance keeps ground following continuous, maximum step %.3f" % max_rise)
+	_require(max_rise < 0.08, "public entrance keeps ground following continuous, maximum step %.3f" % max_rise)

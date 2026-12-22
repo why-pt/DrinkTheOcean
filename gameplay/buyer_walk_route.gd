@@ -2,35 +2,30 @@ extends RefCounted
 ## Visual waypoints in island-local X/Z; the caller samples the actual ground.
 ## East and inland meet outside the checkout lane, without cutting through its props.
 
-static func entrance(ticket: int, short_approach := false) -> PackedVector2Array:
-	if short_approach:
-		return PackedVector2Array([Vector2(5.62 + float(posmod(ticket, 2)) * 0.24, 1.83), Vector2(5.73, 0.22), Vector2(5.57, -1.04)])
-	if posmod(ticket, 2) == 0:
-		return PackedVector2Array([
-			Vector2(10.24, 3.38), Vector2(7.85, 4.47), Vector2(6.6, 3.9),
-			Vector2(5.56, 2.45), Vector2(5.70, 0.26), Vector2(5.57, -1.04),
-		])
-	return PackedVector2Array([
-		Vector2(1.92, 5.85), Vector2(2.30, 4.1), Vector2(3.43, 4.47),
-		Vector2(5.04, 4.46), Vector2(5.61, 2.61), Vector2(5.70, 0.26),
-		Vector2(5.57, -1.04),
-	])
+const TradeBase = preload("res://gameplay/trade_base_layout.gd")
+const SPEED := 1.65
+const DOCK_TRAVEL_MS := 10900.0
+# Only an actual ferry manifest creates people on the gangway. Ordinary
+# port-enabled shoppers join from the public East Cove lookout, already ashore.
+# The walk to the unchanged FIFO still fits the existing 10.9s host gate.
+const PROMENADE_LEG: Array[Vector2] = [Vector2(15.80,5.92),Vector2(14.95,4.0),
+	Vector2(13.55,3.34),Vector2(12.54,3.03),Vector2(10.24,3.38),Vector2(7.85,4.47),
+	Vector2(4.55,4.81),Vector2(3.43,4.47),Vector2(2.5,4.69),TradeBase.APPROACH]
 
-# Visitors from the ferry use the existing dry pier deck. From the landing
-# they enter the queue from its usual east end, not through the service desk.
+static func entrance(ticket: int, short_approach := false) -> PackedVector2Array:
+	var east := posmod(ticket,2)==0
+	if short_approach:
+		return PackedVector2Array([Vector2(2.5,4.69) if east else Vector2(2.3,5.85),TradeBase.APPROACH])
+	if east:
+		return PackedVector2Array([Vector2(10.24,3.38),Vector2(7.85,4.47),Vector2(4.55,4.81),
+			Vector2(3.43,4.47),Vector2(2.5,4.69),TradeBase.APPROACH])
+	return PackedVector2Array([Vector2(.65,7.6),Vector2(1.92,5.85),TradeBase.APPROACH])
+
 static func harbor_entrance() -> PackedVector2Array:
-	return PackedVector2Array([
-		Vector2(3.88,-6.18), Vector2(3.89,-4.55), Vector2(3.93,-3.22),
-		Vector2(4.03,-2.62), Vector2(4.87,-2.45), Vector2(5.63,-1.62),
-		Vector2(5.57,-1.04)
-	])
+	return PackedVector2Array(PROMENADE_LEG)
 
 static func departure() -> PackedVector2Array:
-	return PackedVector2Array([
-		Vector2(4.01, 0.21), Vector2(3.41, 1.03), Vector2(2.27, 1.55),
-		Vector2(1.48, 2.70), Vector2(2.30, 4.10), Vector2(1.92, 5.85),
-		Vector2(0.65, 7.60),
-	])
+	return PackedVector2Array([Vector2(1.31,5.05),Vector2(1.67,6.10),Vector2(1.40,7.10),Vector2(.65,7.6)])
 
 static func to_local(route: PackedVector2Array, origin: Vector2) -> PackedVector2Array:
 	var points := PackedVector2Array()

@@ -72,7 +72,7 @@ func _exercise(host: Session, guest: Session, store: Session.WorldStore) -> void
 	guest.purchase_local("stall", 0)
 	await create_timer(0.15).timeout
 	_require(host.market.stall == 0 and host.tokens == FUNDING, "shop purchases require proximity")
-	await _near(host, guest, id, Balance.SHOP)
+	await _near(host, guest, id, Balance.TRADE_SHOP)
 	guest.purchase_local("stall", 0)
 	await create_timer(0.10).timeout
 	_require(host.market.stall == 0 and host.tokens == FUNDING, "market unlock requires first personal bucket")
@@ -109,7 +109,7 @@ func _exercise(host: Session, guest: Session, store: Session.WorldStore) -> void
 		host.market_work_local(segment)
 		_require(await _wait_until(func(): return guest.market.built == segment + 1 and guest.tokens == before - cost * TOKEN), "segment %d commits once to both peers" % segment)
 	_require(host.market.built == 4 and host.tokens == FUNDING - 50 * TOKEN and _ledger(host) == ledger, "completed line charges exact 20 without changing water/orders")
-	await _near(host, guest, id, Balance.SHOP)
+	await _near(host, guest, id, Balance.TRADE_SHOP)
 	guest.purchase_local("route_coast", -1)
 	guest.purchase_local("filter", 0)
 	_require(await _wait_until(func(): return guest.market.filter == 1 and guest.tokens == FUNDING - 62 * TOKEN), "filter becomes available only after construction")
@@ -132,7 +132,7 @@ func _verify_pipe(host: Session, guest: Session, id: int) -> void:
 	# Positive pressure must be restored by P at (only) the installed outlet.
 	host.market.pressure = 42
 	host._send_world()
-	await _near(host, guest, id, Balance.SHOP)
+	await _near(host, guest, id, Balance.TRADE_SHOP)
 	guest.market_work_local(4)
 	await create_timer(0.15).timeout
 	_require(host.market.pressure == 42, "outlet cleaning rejected from the shop")

@@ -115,7 +115,7 @@ func _run() -> void:
 	for at: Vector2 in [Vector2(-32,48), Vector2(0,49), Vector2(36,46), Vector2(-8,100),
 			Session.DRINK_AT, Session.Balance.TRADE_TANK, Session.Balance.TRADE_REGISTER, Session.Balance.SHOP]:
 		require(Map.walkable(at) and Map.walkable(at+Vector2(0.20,0.20)), "activity and trade unchanged: %s" % at)
-	require(Session.PROTOCOL == 22 and s.survey_mask == 0 and s.courier_done == 0 and s.tokens == 0 and s.ocean_used_km3 == 0 and s.ocean_used_ml == 0, "grass creates no authoritative progression/water changes")
+	require(Session.PROTOCOL == 24 and s.survey_mask == 0 and s.courier_done == 0 and s.tokens == 0 and s.ocean_used_km3 == 0 and s.ocean_used_ml == 0, "grass creates no authoritative progression/water changes")
 	s.close("")
 	s.open(true, "127.0.0.1", PORT)
 	require(s.peer != null and not game.trade_active and not world.visible, "Classic circuit hides Island grass")

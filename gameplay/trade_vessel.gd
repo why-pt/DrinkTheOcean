@@ -1,6 +1,15 @@
 extends Node3D
 ## Camera-local presentation. Capacity and contents remain owned by Session.
 const TradeRules = preload("res://economy/trade_rules.gd")
+const Hands = preload("res://gameplay/crew_hands.gd")
+var _hands := Hands.new()
+var _crew_seat := 0
+const REST_POS := Vector3(0.22,-0.22,-0.53)
+const REST_ROTATION := Vector3(20,-14,6)
+var _camera_anchor := Vector2.ZERO
+var _step_phase := 0.0
+var _step_blend := 0.0
+var _have_anchor := false
 const SECTORS := 48
 var coconut := Node3D.new()
 var bucket := Node3D.new()
@@ -18,10 +27,26 @@ var _kit_models := {}
 var _kit_gauges := {}
 var _kit_surface: Node3D
 var _bladder_fill: MeshInstance3D
+# A successful local cargo change is the only cue; pressing E against a full
+# tank or around empty air will not play an imaginary pickup or pour.
+var _contents_key := -1
+var _contents_tier := 0
+var _contents_kit := 0
+var _contents_units := 0
+var _contents_ratio := 0.0
+var _display_ratio := 0.0
+var _action_from_ratio := 0.0
+var _action_kind := 0 # +1 scoop, -1 transfer
+var _action_time := 0.0
+var _action_duration := 0.0
+
 
 func _ready() -> void:
-	position = Vector3(0.22, -0.22, -0.53)
-	rotation_degrees = Vector3(20.0, -14.0, 6.0)
+	position = REST_POS
+	rotation_degrees = REST_ROTATION
+	_hands.name = "CrewHands"
+	add_child(_hands)
+	_hands.set_crew_slot(_crew_seat)
 	add_child(coconut)
 	add_child(bucket)
 	add_child(jerrycan)
@@ -31,6 +56,69 @@ func _ready() -> void:
 	_make_jerrycan()
 	_make_field_tank()
 	set_tool_contents(0, 0)
+
+# Translate the entire grip, not the camera or fingers. Only actual planar
+# camera travel gives cadence: looking around or jumping in place cannot pump it.
+func _process(delta: float) -> void:
+	var camera := get_parent() as Camera3D
+	if not camera or not is_visible_in_tree() or delta <= 0.0:
+		_have_anchor=false
+		_step_blend=0.0
+		if not is_visible_in_tree():
+			_contents_key = -1
+			_action_kind = 0
+		position=REST_POS
+		rotation_degrees=REST_ROTATION
+		return
+	var current:=Vector2(camera.global_position.x,camera.global_position.z)
+	if not _have_anchor:
+		_camera_anchor=current
+		_have_anchor=true
+	var travel:=current.distance_to(_camera_anchor)
+	_camera_anchor=current
+	if travel>1.0:
+		_step_blend=0.0
+		travel=0.0
+	_step_phase=fposmod(_step_phase+travel*TAU/1.06,TAU)
+	_step_blend=lerpf(_step_blend,clampf((travel/delta-.08)/.85,0,1),1.0-exp(-13.0*delta))
+	var swing:=sin(_step_phase)
+	var bounce:=cos(2.0*_step_phase)
+	var active := _action_kind != 0
+	var weight := _step_blend * (0.32 if active else 1.0)
+	position=REST_POS+weight*Vector3(.010*swing,.006*bounce,.003*bounce)
+	rotation_degrees=REST_ROTATION+weight*Vector3(.6*bounce,0,.8*swing)
+	if active:
+		_action_time = minf(_action_duration,_action_time+minf(delta,0.12))
+		_present_action(_action_time/_action_duration)
+		if _action_time >= _action_duration:
+			_action_kind = 0
+			_display_ratio = _contents_ratio
+			_paint_contents(_display_ratio)
+
+func _present_action(t: float) -> void:
+	# Dress the already-confirmed transfer, never delay the game's stock update.
+	# A single continuous vessel transform keeps both pads on their contact areas.
+	if _action_kind>0:
+		var dip := sin(PI*smoothstep(0.0,0.71,t)) if t<0.71 else 0.0
+		var lift := sin(PI*clampf((t-.38)/.62,0.0,1.0))
+		position += Vector3(-.011*dip,-.064*dip+.022*lift,-.048*dip)
+		rotation_degrees += Vector3(-15.0*dip+9.0*lift,3.8*dip,-4.0*dip)
+		_display_ratio = lerpf(_action_from_ratio,_contents_ratio,smoothstep(.22,.62,t))
+	else:
+		var reach := smoothstep(0.0,.38,t)*(1.0-smoothstep(.56,1.0,t))
+		var tip := smoothstep(.10,.43,t)*(1.0-smoothstep(.54,.91,t))
+		position += Vector3(-.022*reach,.035*reach,-.065*reach)
+		rotation_degrees += Vector3(-43.0*tip,6.0*reach,9.0*tip)
+		_display_ratio = lerpf(_action_from_ratio,_contents_ratio,smoothstep(.24,.57,t))
+	_paint_contents(_display_ratio)
+
+func hand_action_busy() -> bool:
+	return is_visible_in_tree() and _action_kind != 0
+
+func set_crew_slot(seat: int) -> void:
+	_crew_seat = clampi(seat, 0, 1)
+	if _hands.is_inside_tree():
+		_hands.set_crew_slot(_crew_seat)
 
 func _make_coconut() -> void:
 	var husk := _material(Color("#8d5433"), 0.94)
@@ -77,9 +165,12 @@ func _make_bucket() -> void:
 	for i in 35:
 		var a := PI * float(i) / 34.0
 		var point := Vector3(cos(a) * 0.111, 0.055 + sin(a) * 0.103, -0.055 * sin(a))
-		points.append(point)
 		if i >= 13 and i <= 21:
+			# True horizontal wooden sleeve with the same centre as the closed grip.
+			point.y = Hands.BAIL_CENTER.y
+			point.z = Hands.BAIL_CENTER.z
 			sleeve.append(point)
+		points.append(point)
 	_tube(bucket, points, 0.0026, wire, 9)
 	_tube(bucket, sleeve, 0.0052, grip, 10)
 	for side in [-1, 1]:
@@ -116,22 +207,29 @@ func set_tool_contents(tier: int, units: int, kit: int = 0, capacity_ml: int = 0
 		return
 	var current := clampi(tier, 0, TradeRules.TOOL_CAPACITIES_ML.size() - 1)
 	var selected := kit if kit >= 1 and kit <= 3 else 0
+	_hands.set_grip(current, selected)
 	var volume := capacity_ml if capacity_ml > 0 else int(TradeRules.TOOL_CAPACITIES_ML[current])
 	var ratio := clampf(float(units) / float(volume), 0.0, 1.0)
+	var key := current+16*selected
+	if _contents_key==key and units!=_contents_units and is_visible_in_tree():
+		_action_kind = 1 if units>_contents_units else -1
+		_action_time = 0.0
+		_action_duration = 0.74 if _action_kind>0 else 0.86
+		_action_from_ratio = _display_ratio
+	elif _contents_key!=key:
+		_action_kind = 0
+		_action_time = 0.0
+	_contents_key = key
+	_contents_tier = current
+	_contents_kit = selected
+	_contents_units = units
+	_contents_ratio = ratio
+	if _action_kind==0:
+		_display_ratio = ratio
 	coconut.visible = current == 0 and selected == 0
 	bucket.visible = current == 1 and selected == 0
 	jerrycan.visible = current == 2 and selected == 0
 	field_tank.visible = current == 3 and selected == 0
-	_set_kit(selected, ratio)
-	coconut_water.visible = units > 0
-	bucket_water.visible = units > 0
-	bucket_water.position.y = lerpf(-0.045, 0.079, ratio)
-	var rim_radius := lerpf(0.076, 0.098, ratio)
-	bucket_water.scale = Vector3(rim_radius, 1.0, rim_radius)
-	if current == 2:
-		_show_fill(jerrycan_fill, ratio, -0.085, 0.127)
-	elif current == 3:
-		_show_fill(field_tank_fill, ratio, -0.113, 0.140)
 	var next_advanced := current if current >= 4 and selected == 0 else -1
 	if next_advanced != _active_advanced:
 		if _advanced_tools.has(_active_advanced):
@@ -141,8 +239,21 @@ func set_tool_contents(tier: int, units: int, kit: int = 0, capacity_ml: int = 0
 			if not _advanced_tools.has(current):
 				_make_advanced_tool(current)
 			_advanced_tools[current].show()
-	if _active_advanced >= 4:
-		_show_fill(_advanced_fills[current], ratio, -0.083, 0.107)
+	_paint_contents(_display_ratio)
+
+func _paint_contents(ratio: float) -> void:
+	_set_kit(_contents_kit,ratio)
+	coconut_water.visible = ratio>0.0001
+	bucket_water.visible = ratio>0.0001
+	bucket_water.position.y = lerpf(-0.045,0.079,ratio)
+	var rim_radius := lerpf(0.076,0.098,ratio)
+	bucket_water.scale = Vector3(rim_radius,1.0,rim_radius)
+	if _contents_tier==2:
+		_show_fill(jerrycan_fill,ratio,-0.085,0.127)
+	elif _contents_tier==3:
+		_show_fill(field_tank_fill,ratio,-0.113,0.140)
+	if _active_advanced>=4:
+		_show_fill(_advanced_fills[_active_advanced],ratio,-0.083,0.107)
 
 func _set_kit(kit: int, ratio: float) -> void:
 	if _active_kit != kit:
@@ -285,6 +396,7 @@ func _make_advanced_tool(tier: int) -> void:
 			_chamfer_shell(model, Vector3(0.025, -0.122, 0), Vector3(0.223, 0.024, 0.118), 0.006, dark)
 			_chamfer_shell(model, Vector3(-0.028, 0.096, 0), Vector3(0.145, 0.019, 0.113), 0.016, dark)
 			_chamfer_shell(model, Vector3(0.100, -0.046, 0.025), Vector3(0.032, 0.035, 0.032), 0.007, amber)
+			_mounted_grip(model,Vector3(.012,.116,.045),.068,.041,dark)
 		5: # Brass samovar with handles and actual tap silhouette.
 			var brass := _material(Color("#bc8249"), 0.49, 0.28)
 			_profile(model, PackedVector2Array([Vector2(0.001,-0.109), Vector2(0.062,-0.109),
@@ -313,6 +425,7 @@ func _make_advanced_tool(tier: int) -> void:
 			for x: float in [-0.094,0.094]:
 				_wheel(model,Vector3(x,-0.113,0.052),0.027,dark,steel)
 			_cyl_part(model,Vector3(-0.034,0.090,0),0.025,0.029,amber)
+			_mounted_grip(model,Vector3(.035,.105,.045),.074,.042,dark)
 		7: # Boxy bus reservoir with transit stripe.
 			_chamfer_shell(model,Vector3(0,-0.013,0),Vector3(0.245,0.192,0.134),0.025,cream)
 			_chamfer_shell(model,Vector3(0,0.005,0.069),Vector3(0.230,0.041,0.008),0.007,amber)
@@ -322,6 +435,7 @@ func _make_advanced_tool(tier: int) -> void:
 			_cyl_part(model,Vector3(0.078,0.088,0.005),0.028,0.028,dark)
 			_tube(model,PackedVector3Array([Vector3(-0.113,0.069,0),Vector3(-0.122,0.114,0.002),
 				Vector3(-0.076,0.114,0.002),Vector3(-0.066,0.070,0)]),0.007,steel,8)
+			_mounted_grip(model,Vector3(.001,.142,.037),.081,.061,steel)
 		8: # Dual red pressure cylinders in a backpack harness.
 			var red := _material(Color("#9c4c43"), 0.61)
 			var brass := _material(Color("#deb96c"), 0.36, 0.52)
@@ -356,7 +470,14 @@ func _make_advanced_tool(tier: int) -> void:
 			for x: float in [-0.087,0.083]:
 				for z: float in [-0.060,0.060]:
 					_wheel(model,Vector3(x,-0.105,z),0.028,dark,steel)
+			_mounted_grip(model,Vector3(.057,.091,.049),.078,.065,dark)
 	_advanced_fills[tier] = _make_gauge(model, 0.055, -0.083, 0.110, 0.107, 0.013)
+
+func _mounted_grip(model: Node3D, centre: Vector3, width: float, lift: float, finish: Material) -> void:
+	var left := centre-Vector3(width*.5,0,0)
+	var right := centre+Vector3(width*.5,0,0)
+	_tube(model,PackedVector3Array([left+Vector3(-.007,-lift,-.021),left-Vector3(.006,.011,0),
+		left,right,right+Vector3(.006,-.011,0),right+Vector3(.007,-lift,-.021)]),.0095,finish,10)
 
 func _wheel(model: Node3D, at: Vector3, radius: float, rubber: Material, rim: Material) -> void:
 	var hub := Node3D.new()

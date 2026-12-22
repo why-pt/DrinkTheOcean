@@ -1,0 +1,31 @@
+{
+  "graphify_version": "0.9.132",
+  "gd_parser_version": "0.10.0",
+  "project_version": "0.2.0-preview.11",
+  "gd_files": 3,
+  "gd_files_with_parse_errors": [
+    {
+      "file": "frontdesk.gd",
+      "lines": [
+        101,
+        101,
+        111,
+        188,
+        209
+      ]
+    }
+  ],
+  "resource_files": 3,
+  "native_code_files": 0,
+  "nodes": 53,
+  "edges": 115,
+  "module_nodes": 10,
+  "module_edges": 11,
+  "communities": 9,
+  "unresolved_member_call_occurrences": 180,
+  "confidence": {
+    "EXTRACTED": 56,
+    "INFERRED": 59
+  },
+  "gd_source_hash": "4194ecc1d8dbf067c56210978139774c9b18c8330d1af533d859f64b22754709"
+}

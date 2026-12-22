@@ -3,6 +3,7 @@ extends PanelContainer
 ## set_state(): {balance_text: String, cards: {id: {gain, price_text, button_state,
 ## reason?, level?, level_text?, locked_price?, title?, description?, art?, item_id?}}}; state names: available / insufficient / locked / bought / max.
 signal purchase_requested(item_id: String, expected_level: int)
+signal assign_hand_requested(index:int,item:int)
 signal close_requested
 signal tab_changed
 
@@ -61,6 +62,7 @@ var _resort_summary: Label
 var _resort_hint: Label
 var _scoop_column := VBoxContainer.new()
 var _scoop_grid := GridContainer.new()
+var _hand_rack:=preload("res://gameplay/workshop_hand_rack.gd").new()
 var _scoop_summary: Label
 var _attraction_column := VBoxContainer.new()
 var _attraction_grid := GridContainer.new()
@@ -68,7 +70,14 @@ var _attraction_summary: Label
 var _attraction_hint: Label
 var _weather_line: Label
 var _market_tabs: GridContainer
+const PlotEstimate = preload("res://gameplay/harbor_plot_estimate.gd")
+const TAB_ADS := 3
+const TAB_PLOT_ESTIMATE := 7
 var _laptop_column := VBoxContainer.new()
+var _laptop_navigation := HBoxContainer.new()
+var _laptop_ads_link := Button.new()
+var _laptop_estimate_link := Button.new()
+var _laptop_estimate_column := PlotEstimate.new()
 var _laptop_title: Label
 var _laptop_caption: Label
 var _laptop_status: Label
@@ -82,6 +91,7 @@ var _scoop_tab := Button.new()
 var _attraction_tab := Button.new()
 var _selected_tab := 0
 var _close_button := Button.new()
+var _focus_fit_pending := false
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(315, 300)
@@ -140,7 +150,9 @@ func _ready() -> void:
 	_resort_tab.pressed.connect(_show_tab.bind(4))
 	_scoop_tab.pressed.connect(_show_tab.bind(5))
 	_attraction_tab.pressed.connect(_show_tab.bind(6))
+	_build_laptop_navigation(column)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_scroll.follow_focus = true
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_scroll)
 	var content := VBoxContainer.new()
@@ -194,6 +206,8 @@ func _ready() -> void:
 	_scoop_summary.name = &"ScoopGearSummary"
 	_scoop_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_scoop_column.add_child(_scoop_summary)
+	_scoop_column.add_child(_hand_rack)
+	_hand_rack.assign_requested.connect(func(index:int,item:int): assign_hand_requested.emit(index,item))
 	_scoop_column.add_child(_scoop_grid)
 	for id: String in ["scoop_0", "scoop_1", "scoop_2", "scoop_3"]:
 		_add_card(id, ITEMS[id], _scoop_grid)
@@ -216,10 +230,27 @@ func _ready() -> void:
 	for id: String in ["resident_ship", "spicy_stall", "attraction_statue", "attraction_tower", "attraction_fountain"]:
 		_add_card(id, ITEMS[id], _attraction_grid)
 	_build_laptop(content)
+	content.add_child(_laptop_estimate_column)
 	_show_tab(0)
 	resized.connect(_resize_cards)
 	_resize_cards()
 	_refresh()
+
+func _build_laptop_navigation(parent: VBoxContainer) -> void:
+	_laptop_navigation.name = &"LaptopNavigation"
+	_laptop_navigation.add_theme_constant_override("separation", 7)
+	parent.add_child(_laptop_navigation)
+	_laptop_ads_link.name = &"LaptopAdsLink"
+	_laptop_ads_link.text = "Реклама"
+	_laptop_estimate_link.name = &"LaptopPlotEstimateLink"
+	_laptop_estimate_link.text = "Смета участка"
+	for button in [_laptop_ads_link, _laptop_estimate_link]:
+		_button_styles(button)
+		button.toggle_mode = true
+		button.custom_minimum_size.y = 31
+		_laptop_navigation.add_child(button)
+	_laptop_ads_link.pressed.connect(_show_tab.bind(TAB_ADS))
+	_laptop_estimate_link.pressed.connect(_show_tab.bind(TAB_PLOT_ESTIMATE))
 
 func _build_laptop(content: VBoxContainer) -> void:
 	_laptop_column.name = &"LaptopBrowser"
@@ -251,32 +282,50 @@ func _build_laptop(content: VBoxContainer) -> void:
 	_laptop_column.add_child(_laptop_back)
 
 func open_laptop() -> void:
-	_show_tab(3)
+	_show_tab(TAB_ADS)
 
 func open_workshop() -> void:
 	_show_tab(0)
 
 func focus_first_action() -> void:
+	if _selected_tab == TAB_ADS:
+		_laptop_estimate_link.grab_focus()
+		return
+	if _selected_tab == TAB_PLOT_ESTIMATE:
+		_laptop_ads_link.grab_focus()
+		return
 	for id: String in ITEMS:
 		var button: Button = _cards[id].button
 		if not button.disabled and button.is_visible_in_tree():
 			button.grab_focus()
 			return
-	if is_laptop_tab():
-		_laptop_back.grab_focus()
-	else:
-		_close_button.grab_focus()
+	_close_button.grab_focus()
+
+func reveal_focused_action_after_layout() -> void:
+	if _focus_fit_pending or not is_inside_tree() or not is_visible_in_tree():
+		return
+	_focus_fit_pending = true
+	await get_tree().process_frame
+	_focus_fit_pending = false
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	var current := get_viewport().gui_get_focus_owner()
+	if current != null and _scroll.is_ancestor_of(current):
+		_scroll.ensure_control_visible(current)
 
 func set_state(snapshot: Dictionary) -> void:
 	_state = snapshot.duplicate(true)
 	if is_node_ready():
 		_refresh()
 
+func set_hand_rack(assigned:Array,owned:Array,tier:int,carrying:bool)->void:
+	_hand_rack.present(assigned,owned,tier,carrying)
+
 func is_growth_tab() -> bool:
 	return _selected_tab == 1
 
 func is_laptop_tab() -> bool:
-	return _selected_tab == 3
+	return _selected_tab in [TAB_ADS, TAB_PLOT_ESTIMATE]
 
 func _show_tab(index: int) -> void:
 	var changed := index != _selected_tab
@@ -293,10 +342,18 @@ func _show_tab(index: int) -> void:
 	_resort_column.visible = index == 4
 	_scoop_column.visible = index == 5
 	_attraction_column.visible = index == 6
-	_laptop_column.visible = index == 3
-	_market_tabs.visible = index != 3
-	_laptop_title.text = "Интернет-реклама" if index == 3 else "Мастерская"
-	_laptop_caption.text = "НОУТБУК · ОФИС ОСТРОВА" if index == 3 else "СНАРЯЖЕНИЕ НА БЕРЕГУ"
+	_laptop_column.visible = index == TAB_ADS
+	_laptop_estimate_column.visible = index == TAB_PLOT_ESTIMATE
+	_laptop_navigation.visible = is_laptop_tab()
+	_laptop_ads_link.set_pressed_no_signal(index == TAB_ADS)
+	_laptop_estimate_link.set_pressed_no_signal(index == TAB_PLOT_ESTIMATE)
+	_market_tabs.visible = not is_laptop_tab()
+	_laptop_title.text = "Мастерская"
+	if index == TAB_ADS:
+		_laptop_title.text = "Интернет-реклама"
+	elif index == TAB_PLOT_ESTIMATE:
+		_laptop_title.text = "Смета участка"
+	_laptop_caption.text = "НОУТБУК · ОФИС ОСТРОВА" if is_laptop_tab() else "СНАРЯЖЕНИЕ НА БЕРЕГУ"
 	_scroll.scroll_vertical = 0
 	if changed:
 		tab_changed.emit()

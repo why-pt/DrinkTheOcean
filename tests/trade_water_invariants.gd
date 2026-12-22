@@ -46,7 +46,9 @@ func _run() -> void:
 	var ticket: int = session.served_count
 	_require(session.trade_available_ml() == REMAINDER and session.trade_quote_ml() == REMAINDER, "quote includes shore, tank and guest cargo")
 	# Model an admitted versus pending versus absent guest without involving extra network processes.
-	session.positions[GUEST_ID] = Session.DRINK_AT
+	var wet := Session.ShoreIntake.edge_at_x(Session.ShoreIntake.CENTER_X,session._local_water_surface()) + Vector2(0,.27)
+	session.positions[1] = wet
+	session.positions[GUEST_ID] = wet
 	_require(not session.trade_can_recover_guest_water(), "admitted guest cargo is protected")
 	session.interact_local(true)
 	session.positions.erase(GUEST_ID)
@@ -56,6 +58,10 @@ func _run() -> void:
 	session.pending_peer = 0
 	_require(session.trade_ocean_available_bounded_ml() == 117 and session.cargo == [0, 100], "no recovery while guest admitted or pending")
 	_require(session.trade_can_recover_guest_water(), "absent guest cargo blocks final order")
+	session.positions[1] = Session.DRINK_AT
+	session.interact_local(true)
+	_require(session.cargo[1]==100 and session.trade_ocean_available_bounded_ml()==117, "old dry recovery hotspot cannot transfer water")
+	session.positions[1] = wet
 	session.interact_local(true)
 	_require(session.trade_ocean_available_bounded_ml() == 217 and session.tank_units == 100 and session.cargo == [0, 0] and session.trade_available_ml() == REMAINDER, "F returns water to shore once, preserving volume")
 	session.interact_local(true)

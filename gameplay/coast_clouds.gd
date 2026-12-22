@@ -39,3 +39,10 @@ func _process(delta: float) -> void:
 	elapsed = fposmod(elapsed + delta, 900.0)
 	for i in wisps.size():
 		wisps[i].position.x = CLOUDS[i].x + sin(elapsed * TAU / 900.0 + float(i) * 0.72) * 2.2
+
+func set_day_grade(light: Color, base: Color, haze: Color) -> void:
+	for cloud in wisps:
+		var material := cloud.material_override as ShaderMaterial
+		material.set_shader_parameter("cloud_light", light)
+		material.set_shader_parameter("cloud_base", base)
+		material.set_shader_parameter("cloud_haze", haze)

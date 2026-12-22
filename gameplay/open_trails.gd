@@ -2,6 +2,11 @@ extends Node3D
 ## An identity-local, non-interactive overlay. Set height_at before add_child().
 ## Callable expects and returns actual island coordinates, not arbitrary progress.
 
+const Housing = preload("res://gameplay/isle_housing_layout.gd")
+const TradeBase = preload("res://gameplay/trade_base_layout.gd")
+const WestRing = preload("res://gameplay/isle_west_ring.gd")
+const SouthTerrace = preload("res://gameplay/south_terrace_layout.gd")
+
 var height_at := Callable()
 @export var sand_middle := Color("#b79b70")
 @export var sand_edge := Color("#ba9d75")
@@ -16,20 +21,18 @@ func rebuild() -> void:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	mesh.set_smooth_group(0)
-	# West branch skirts the working harbor and stops at the beacon approach.
-	_ribbon(mesh, [Vector2(-1.6, 2.45), Vector2(-4.3, 3.08), Vector2(-7.3, 2.26),
-		Vector2(-10.2, 0.6), Vector2(-12.2, -0.75), Vector2(-13.35, -1.74)], 0.86, 0.2)
-	# The inland route carries on to the hill, with the smaller cove branch weaving east.
-	_ribbon(mesh, [Vector2(1.48, 2.7), Vector2(2.30, 4.1), Vector2(1.92, 5.85),
-		Vector2(0.65, 7.6), Vector2(-0.15, 9.18), Vector2(-0.03, 9.75)], 0.93, 1.65)
-	_ribbon(mesh, [Vector2(2.62, 4.23), Vector2(4.55, 4.81), Vector2(7.85, 4.47),
-		Vector2(10.24, 3.38), Vector2(12.54, 3.03)], 0.66, 3.0)
-	# Harbor circuit: one visible route from the common plaza, skirting the
-	# customer lane on the way to the existing pier.
-	_ribbon(mesh, [Vector2(-1.85, 0.65), Vector2(-0.75, 0.67), Vector2(0.35, 0.46),
-		Vector2(1.38, 0.18), Vector2(1.92, -0.38)], 0.83, 4.7)
-	_ribbon(mesh, [Vector2(1.96, -0.43), Vector2(1.82, -1.26), Vector2(2.07, -2.05),
-		Vector2(2.81, -2.58), Vector2(3.43, -2.79), Vector2(3.92, -3.08)], 0.70, 5.1)
+	# Public visitors and manual water deliveries have different lanes. The
+	# original harbor circuit led to the removed stations; don't layer new trails over it.
+	_ribbon(mesh,TradeBase.START_TO_SHORE,0.89,0.2)
+	# Shares the short shore head with the entrance; never draw both strips coplanar.
+	_ribbon(mesh,TradeBase.WATER_TO_TANK.slice(1),0.84,4.7)
+	_ribbon(mesh,TradeBase.WATER_TO_MARKET,0.92,18.4)
+	_ribbon(mesh,TradeBase.TANK_TO_WORKSHOP,0.78,5.1)
+	_ribbon(mesh,TradeBase.WORKSHOP_TO_BEACON,0.72,8.94)
+	_ribbon(mesh,TradeBase.ARRIVAL_TO_JUNCTION,0.97,1.65)
+	_ribbon(mesh,TradeBase.PUBLIC_MARKET_SPUR,0.74,2.2)
+	_ribbon(mesh,TradeBase.INLAND_SPUR,0.93,2.65)
+	_ribbon(mesh,TradeBase.COVE_SPUR,0.66,3.0)
 	# Continue from the existing hill route. The bend at (-2,10.8) skirts the
 	# original solid terrace cores before the north-west neck.
 	_ribbon(mesh, [Vector2(-0.02, 9.84), Vector2(-2, 10.8), Vector2(-4.65, 12.62),
@@ -42,6 +45,17 @@ func rebuild() -> void:
 		Vector2(23.61, 43.76), Vector2(30.53, 44.06), Vector2(35.74, 45.78)], 1.02, 9.65)
 	_ribbon(mesh, [Vector2(-0.13, 49.14), Vector2(-0.15, 56.0), Vector2(-2.35, 64.8),
 		Vector2(-4.64, 73.27), Vector2(-5.71, 83.35), Vector2(-8.32, 92.15), Vector2(-8.09, 99.61)], 1.04, 13.4)
+	# A wider common village street and narrower individual door approaches.
+	var paths := Housing.routes()
+	for i in paths.size():
+		_ribbon(mesh, paths[i], 1.72 if i == 0 else .93, 16.4 + i*.79)
+	# Residential connection branches off the through traffic on the village street.
+	_ribbon(mesh,SouthTerrace.BRANCH,1.24,29.3)
+	# West coast circuit and the two short rest-stop approaches join this same
+	# batch: no new long-path surfaces, or overlapping physical terrain.
+	var west := WestRing.paths()
+	for i in west.size():
+		_ribbon(mesh,west[i],1.29 if i==0 else .96,21.5 + float(i)*1.71)
 	mesh.index()
 	mesh.generate_normals()
 	var shade := Shader.new()

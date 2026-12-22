@@ -1,7 +1,9 @@
 extends Node3D
 ## Decorative harbor and beach stages. No collision, navigation or schedule changes.
 const Map = preload("res://gameplay/open_map.gd")
-const FERRY_BERTH := Vector2(1.98,-6.62)
+const FerryArt = preload("res://gameplay/island_ferry_art.gd")
+const FerryCycle = preload("res://economy/isle_ferry_cycle.gd")
+const Walkers = preload("res://gameplay/isle_resident_walkers.gd")
 const REST_SITES: Array[Vector2] = [Vector2(7.21,-2.62),Vector2(9.29,-2.52),Vector2(11.13,-1.92)]
 var height_at: Callable
 var _port_level := -1
@@ -11,7 +13,10 @@ var _beach: Node3D
 var _ferry: Node3D
 var _water := Map.TIDE_FULL
 var _resident_rank := 0
-var _resident_clock := 0
+var _ferry_phase := FerryCycle.IDLE
+var _ferry_left := 0.0
+var _ferry_total := 1.0
+var _gangway: MeshInstance3D
 var _materials: Dictionary = {}
 
 static func populate(parent: Node3D, ground: Callable) -> Node3D:
@@ -40,17 +45,56 @@ func set_water_height(y: float) -> void:
 		return
 	_water = y
 	if is_instance_valid(_ferry):
-		_ferry.position.y = y
+		_update_ferry_pose(0.0)
 
 # The physics path remains the original pier. This visual moves the boat
 # along the open-water side and never changes walkable geometry.
-func set_resident_ferry(ship_rank: int, remaining_ms: int) -> void:
+func set_resident_ferry(ship_rank: int, _remaining_ms: int) -> void:
 	_resident_rank = clampi(ship_rank,0,10)
-	_resident_clock = maxi(0,remaining_ms)
 	if is_instance_valid(_ferry):
-		var approach := 1.0 - smoothstep(0.0, 11000.0, float(_resident_clock))
-		_ferry.position.z = FERRY_BERTH.y - (1.0 - approach) * 11.0
-		_ferry.scale = Vector3(1.0, 1.0 + _resident_rank * 0.027, 1.0 + _resident_rank * 0.019)
+		_ferry.set_rank(_resident_rank)
+
+func ferry_art() -> Node3D:
+	return _ferry
+
+func set_ferry_cycle(state: Dictionary) -> void:
+	_ferry_phase = int(state.get("phase", FerryCycle.IDLE))
+	_ferry_left = float(state.get("left_ms", 0))
+	_ferry_total = maxf(1.0, float(state.get("total_ms", 0)))
+	_update_ferry_pose(0.0)
+
+func _process(delta: float) -> void:
+	if is_instance_valid(_ferry) and is_visible_in_tree():
+		_update_ferry_pose(delta)
+
+func _update_ferry_pose(delta: float) -> void:
+	if not is_instance_valid(_ferry):
+		return
+	_ferry_left = maxf(0.0, _ferry_left - 1000.0 * delta)
+	var berth: Vector2 = _ferry.berth_for_water(_water)
+	var t := smoothstep(0.0, 1.0, 1.0 - _ferry_left / _ferry_total)
+	var distance := 16.0
+	var attached := _ferry_phase == FerryCycle.AT_BERTH or _ferry_phase == FerryCycle.UNLOADING
+	match _ferry_phase:
+		FerryCycle.APPROACH: distance = lerpf(16.0, 0.0, t)
+		FerryCycle.AT_BERTH, FerryCycle.UNLOADING: distance = 0.0
+		FerryCycle.RETURN: distance = lerpf(0.0, 16.0, t)
+	_ferry.visible = _ferry_phase not in [FerryCycle.IDLE, FerryCycle.TURNAROUND]
+	_ferry.position = Vector3(berth.x - distance * 0.10 - smoothstep(0.22,0.61,absf(_water + 0.245)) * 0.42, _water, berth.y - distance)
+	if is_instance_valid(_gangway):
+		var pier := Walkers.ARRIVAL
+		var point := Vector3(pier.x, Map.foot_y(pier), pier.y)
+		var deck: Vector3 = _ferry.position + _ferry.boarding_local()
+		var bridge := point - deck
+		_gangway.visible = attached
+		if _gangway.visible:
+			# The gangway hinges at the same two walking anchors when the hull
+			# shifts along the shore. Align its top face in full 3D, not XY only.
+			var axis := bridge.normalized()
+			var cross_axis := axis.cross(Vector3.UP).normalized()
+			var up := cross_axis.cross(axis).normalized()
+			_gangway.transform = Transform3D(Basis(bridge, up, cross_axis),
+				(point + deck) * 0.5 - up * 0.0225)
 
 func _replace(old: Node3D, title: String) -> Node3D:
 	if is_instance_valid(old):
@@ -68,6 +112,7 @@ func _ground(at: Vector2) -> Vector3:
 func _build_port() -> void:
 	_port = _replace(_port,"PortDecor")
 	_ferry = null
+	_gangway = null
 	if _port_level < 1:
 		return
 	var wood := _mat("#987552",0.86)
@@ -78,6 +123,8 @@ func _build_port() -> void:
 	var hull := _mat("#327b82",0.52,0.12)
 	for x: float in [3.41,4.43]:
 		for z: float in [-3.23,-4.81,-6.44]:
+			if x < 4.0 and z < -6.0:
+				continue # TradeIsland._build_pier leaves this pile out for the gangway.
 			_cyl(_port,Vector3(x,0.668,z),0.103,0.113,0.065,steel)
 			_cyl(_port,Vector3(x,0.701,z),0.082,0.098,0.028,brass if _port_level >= 5 else wood)
 	if _port_level >= 2:
@@ -104,66 +151,16 @@ func _build_port() -> void:
 	if _port_level >= 9:
 		_lamp(Vector3(4.430,0.716,-3.23),steel,brass)
 
-func _build_ferry(wood: Material,steel: Material,brass: Material,cloth: Material,bright: Material,hull: Material) -> void:
-	_ferry = Node3D.new()
+func _build_ferry(wood: Material, _steel: Material, _brass: Material, _cloth: Material, _bright: Material, _hull: Material) -> void:
+	_ferry = FerryArt.new()
 	_ferry.name = "IslandShuttle"
 	_port.add_child(_ferry)
-	_ferry.position = Vector3(FERRY_BERTH.x,_water,FERRY_BERTH.y)
-	var rim := PackedVector2Array([Vector2(-0.42,-1.25),Vector2(-0.68,-0.83),Vector2(-0.73,0.64),
-		Vector2(-0.62,1.12),Vector2(-0.42,1.44),Vector2(0.42,1.44),Vector2(0.62,1.12),
-		Vector2(0.73,0.64),Vector2(0.68,-0.83),Vector2(0.42,-1.25),Vector2(0,-1.53)])
-	var boat := ArrayMesh.new()
-	for layer in 4:
-		var mesh := SurfaceTool.new()
-		mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-		mesh.set_material([steel,hull,cloth,wood][layer])
-		for i in rim.size():
-			var a := rim[i]
-			var b := rim[(i+1)%rim.size()]
-			if layer == 3:
-				_tri(mesh,Vector3(0,0.357,0),Vector3(b.x,0.357,b.y),Vector3(a.x,0.357,a.y))
-				continue
-			var low: float = [-0.105,0.167,0.283][layer]
-			var high: float = [0.167,0.283,0.357][layer]
-			var inner: float = [0.68,0.93,1.0][layer]
-			var outer: float = [0.93,1.0,1.0][layer]
-			var aa := Vector3(a.x*inner,low,a.y*inner)
-			var bb := Vector3(b.x*inner,low,b.y*inner)
-			var au := Vector3(a.x*outer,high,a.y*outer)
-			var bu := Vector3(b.x*outer,high,b.y*outer)
-			_tri(mesh,aa,bu,bb)
-			_tri(mesh,aa,au,bu)
-		mesh.index()
-		mesh.generate_normals()
-		mesh.commit(boat)
-	_mesh(_ferry,Vector3.ZERO,boat,null)
-	for x: float in [-0.55,0.55]:
-		for z in [-0.79,0.95]:
-			_cyl(_ferry,Vector3(x,0.473,z),0.019,0.023,0.232,brass)
-		_beam(_ferry,Vector3(x,0.589,-0.79),Vector3(x,0.589,0.95 if x < 0 else -0.31),0.027,steel)
-	for z in [0.51,0.92]:
-		_box(_ferry,Vector3(-0.28,0.483,z),Vector3(0.63,0.067,0.179),cloth)
-		_beam(_ferry,Vector3(-0.53,0.355,z),Vector3(-0.53,0.478,z),0.042,steel)
-	if _port_level >= 6:
-		_box(_ferry,Vector3(0,0.612,-0.78),Vector3(0.812,0.501,0.617),hull)
-		_box(_ferry,Vector3(0,0.862,-0.782),Vector3(0.937,0.071,0.705),cloth)
-		for x in [-0.209,0.209]:
-			_box(_ferry,Vector3(x,0.687,-0.464),Vector3(0.30,0.21,0.021),steel)
-			_box(_ferry,Vector3(x,0.711,-0.450),Vector3(0.259,0.106,0.010),bright)
-			_box(_ferry,Vector3(signf(x)*0.417,0.693,-0.78),Vector3(0.013,0.204,0.287),steel)
-	if _port_level >= 7:
-		_cyl(_ferry,Vector3(-0.339,1.038,-0.826),0.029,0.043,0.34,steel)
-		_cyl(_ferry,Vector3(-0.339,1.223,-0.826),0.046,0.041,0.047,bright)
-	if _port_level >= 8:
-		for x in [-0.55,0.55]:
-			_beam(_ferry,Vector3(x,0.357,1.08),Vector3(x,1.031,1.08),0.046,steel)
-		_box(_ferry,Vector3(0,1.069,0.49),Vector3(1.19,0.058,1.34),brass if _port_level >= 9 else hull)
-		for z in [0.04,0.36,0.69,1.02]:
-			_box(_ferry,Vector3(0,1.104,z),Vector3(1.178,0.019,0.058),cloth)
-	if _port_level >= 10:
-		_cyl(_ferry,Vector3(0.35,1.289,-0.88),0.016,0.028,0.502,brass)
-		_box(_ferry,Vector3(0.476,1.438,-0.882),Vector3(0.245,0.133,0.031),bright)
-		_text(_ferry,"ОСТРОВ",Vector3(0,0.627,-0.441),0.00092)
+	_ferry.set_rank(_resident_rank)
+	var deck := BoxMesh.new()
+	deck.size = Vector3(1.0, 0.045, 0.76)
+	_gangway = _mesh(_port, Vector3.ZERO, deck, wood)
+	_gangway.name = "PassengerGangway"
+	_update_ferry_pose(0.0)
 
 func _build_beach() -> void:
 	_beach = _replace(_beach,"BeachDecor")

@@ -26,6 +26,12 @@ float oval(vec2 p, vec2 c, vec2 r) {
 }
 
 void fragment() {
+	// These upright cards dress the horizon from below, not the sea from above.
+	float above_card = CAMERA_POSITION_WORLD.y - NODE_POSITION_WORLD.y;
+	float horizon_alpha = 1.0 - smoothstep(2.0, 12.0, above_card);
+	if (horizon_alpha <= 0.0) {
+		discard;
+	}
 	vec2 uv = UV;
 	float off = cloud_hash(vec2(style+21.4,6.1));
 	float off2 = cloud_hash(vec2(style+7.6,4.1));
@@ -43,5 +49,5 @@ void fragment() {
 	vec3 shade = mix(cloud_base,cloud_light,light);
 	shade = mix(shade,cloud_haze,0.15+0.20*(1.0-cover));
 	ALBEDO = shade;
-	ALPHA = cover*bounds*transparency*(0.78+0.22*tissue);
+	ALPHA = horizon_alpha*cover*bounds*transparency*(0.78+0.22*tissue);
 }

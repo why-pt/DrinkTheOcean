@@ -1,70 +1,111 @@
 extends Node3D
 ## Real ocean target and optional authoritative, preformatted measurement.
-## Decoration only: no collider, arithmetic, input, or progress state.
+## No collision, input, economy or progress state is changed by the sign.
 
-var _measurement: Label3D
+const Glyphs = preload("res://gameplay/boardwalk_print/glyphs.png")
+const GlyphMetrics = preload("res://gameplay/boardwalk_print/glyph_metrics.gd")
+const Enamel = preload("res://gameplay/ocean_goal_face.gdshader")
+const TITLE := "ЦЕЛЬ: ПРОДАТЬ ОКЕАН"
+const Base := preload("res://gameplay/trade_base_layout.gd")
+const Map := preload("res://gameplay/open_map.gd")
+const Printed := preload("res://gameplay/boardwalk_print/printed_sign.gd")
+const TARGET := "≈1 335 000 000 км³"
+const FACE := Vector3(1.17, 0.471, 0.022)
+const MASK_WIDTH := 768
+const FACE_MASK_HEIGHT := 310
+const LIVE_MASK_HEIGHT := 78
+static var _glyph_atlas: Image
+static var _fixed_ink: ImageTexture
+var _live_ink: ImageTexture
 var _measurement_text := ""
 
 func _ready() -> void:
-	position = Vector3(-1.64, 0.0, -2.80)
+	var at := Base.START_BOARD
+	position = Vector3(at.x, Map.ground_y(at), at.y)
 	var navy := _material("#224452")
 	var cream := _material("#f1dfb6")
-	var teal := _material("#3a8b8b")
 	var brown := _material("#865539")
 	for x: float in [-0.45, 0.45]:
-		_box(Vector3(x, 0.46, 0.011), Vector3(0.068, 0.91, 0.075), brown)
-		_box(Vector3(x, 0.028, 0.011), Vector3(0.18, 0.056, 0.15), navy)
+		# Both uprights now attach to the back of the thick cream frame, not
+		# above the printed face. Keep the same world location and footprint.
+		_box(Vector3(x, 0.76, -0.068), Vector3(0.068, 1.52, 0.075), brown)
+		_box(Vector3(x, 0.028, -0.068), Vector3(0.18, 0.056, 0.15), navy)
 	_box(Vector3(0, 0.875, 0), Vector3(1.23, 0.53, 0.071), cream)
-	_box(Vector3(0, 0.875, 0.037), Vector3(1.17, 0.471, 0.022), navy)
-	_box(Vector3(0, 0.866, 0.050), Vector3(1.06, 0.007, 0.007), teal)
-	var emblem := Vector3(-0.485, 0.985, 0.052)
-	_badge(emblem, 0.058, brown)
-	_badge(emblem + Vector3(0.0, 0.011, 0.007), 0.045, cream)
-	_badge(emblem + Vector3(0.0, 0.015, 0.014), 0.029, teal)
-	_label("ЗАДАЧА: ВЫПИТЬ ОКЕАН", Vector3(0.065, 0.992, 0.067), 40, 0.00176, Color("#fff1cc"))
-	_label("≈1 335 000 000 км³", Vector3(0, 0.793, 0.067), 50, 0.00205, Color("#c4f4eb"))
-	_measurement = _label("", Vector3(0, 0.689, 0.067), 31, 0.00158, Color("#ffe4a8"))
+	# Readable from either initial player position. Nothing here is an intake
+	# button: the marked wet shore remains the only place to collect water.
+	var top := _box(Vector3(0, 1.345, 0), Vector3(1.23, .36, .071), navy)
+	top.name = "WorkIslandDirectionsFrame"
+	var route := Printed.new()
+	route.name = "WorkIslandDirections"
+	route.text = "1. ВОДА ←\n2. В БАК • 3. НА КАССУ"
+	route.painted_face_color = Color("#225d62")
+	route.painted_face_size = Vector2(1.17,.303)
+	route.modulate = Color("#fff1cc")
+	route.position = Vector3(0,1.345,.043)
+	add_child(route)
+
+	if not _fixed_ink:
+		var fixed := Image.create_empty(MASK_WIDTH, FACE_MASK_HEIGHT, false, Image.FORMAT_RGBA8)
+		fixed.fill(Color.BLACK)
+		_print_row(fixed, TITLE, Vector2i(418, 62), 545, 83)
+		_print_row(fixed, TARGET, Vector2i(384, 171), 678, 123)
+		fixed.convert(Image.FORMAT_R8)
+		fixed.generate_mipmaps()
+		_fixed_ink = ImageTexture.create_from_image(fixed)
 	_refresh_measurement()
+	var paint := ShaderMaterial.new()
+	paint.shader = Enamel
+	paint.set_shader_parameter("sheet_size", Vector2(FACE.x, FACE.y))
+	paint.set_shader_parameter("fixed_ink", _fixed_ink)
+	paint.set_shader_parameter("live_ink", _live_ink)
+	_box(Vector3(0, 0.875, 0.037), FACE, paint).name = "OceanPrintedFace"
 
 func update_measurement_label(text: String) -> void:
+	if _measurement_text == text:
+		return
 	_measurement_text = text
-	if is_instance_valid(_measurement):
+	if is_node_ready():
 		_refresh_measurement()
 
 func _refresh_measurement() -> void:
-	_measurement.text = _measurement_text
-	_measurement.visible = not _measurement_text.is_empty()
-	if _measurement.visible:
-		var font_used := _measurement.font if _measurement.font != null else ThemeDB.fallback_font
-		var width := font_used.get_string_size(_measurement_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 31).x
-		_measurement.pixel_size = minf(0.00158, 1.08 / maxf(width, 1.0))
+	var mask := Image.create_empty(MASK_WIDTH, LIVE_MASK_HEIGHT, false, Image.FORMAT_RGBA8)
+	mask.fill(Color.BLACK)
+	if not _measurement_text.is_empty():
+		_print_row(mask, _measurement_text, Vector2i(MASK_WIDTH / 2, LIVE_MASK_HEIGHT / 2), 685, 73)
+	mask.convert(Image.FORMAT_R8)
+	mask.generate_mipmaps()
+	if _live_ink:
+		_live_ink.update(mask)
+	else:
+		_live_ink = ImageTexture.create_from_image(mask)
 
-func _label(words: String, at: Vector3, size: int, pixels: float, ink: Color) -> Label3D:
-	var label := preload("res://gameplay/boardwalk_print/printed_sign.gd").new()
-	label.text = words
-	label.font_size = size
-	label.pixel_size = pixels
-	label.modulate = ink
-	label.outline_size = 0
-	label.position = at
-	add_child(label)
-	return label
+static func _print_row(target: Image, words: String, anchor: Vector2i, max_width: int, max_height: int) -> void:
+	if not _glyph_atlas:
+		_glyph_atlas = Glyphs.get_image()
+		if _glyph_atlas.is_compressed():
+			_glyph_atlas.decompress()
+		_glyph_atlas.convert(Image.FORMAT_RGBA8)
+	var advance := 0
+	for letter in words:
+		var glyph: Array = GlyphMetrics.DATA.get(letter, GlyphMetrics.DATA["?"])
+		advance += int(glyph[3])
+	var line := Image.create_empty(maxi(advance + 14, 14), 58, false, Image.FORMAT_RGBA8)
+	line.fill(Color.BLACK)
+	var pen := 7
+	for letter in words:
+		var glyph: Array = GlyphMetrics.DATA.get(letter, GlyphMetrics.DATA["?"])
+		line.blend_rect(_glyph_atlas, Rect2i(int(glyph[0]), int(glyph[1]) + 3, int(glyph[2]), 58),
+			Vector2i(pen + int(glyph[4]), 0))
+		pen += int(glyph[3])
+	var factor := minf(float(max_width) / line.get_width(), float(max_height) / line.get_height())
+	line.resize(maxi(1, roundi(line.get_width() * factor)), maxi(1, roundi(line.get_height() * factor)),
+		Image.INTERPOLATE_LANCZOS)
+	var top_left := anchor - Vector2i(line.get_width() * 0.5, line.get_height() * 0.5)
+	target.blit_rect(line, Rect2i(Vector2i.ZERO, line.get_size()), top_left)
 
-func _badge(at: Vector3, radius: float, material: Material) -> void:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = 0.01
-	mesh.radial_segments = 12
-	mesh.rings = 0
-	_instance(mesh, at, material).rotation.x = PI * 0.5
-
-func _box(at: Vector3, sides: Vector3, material: Material) -> void:
+func _box(at: Vector3, sides: Vector3, material: Material) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = sides
-	_instance(mesh, at, material)
-
-func _instance(mesh: Mesh, at: Vector3, material: Material) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.position = at

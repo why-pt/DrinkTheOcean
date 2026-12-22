@@ -2,11 +2,15 @@ extends Node3D
 ## Cosmetic local-market ads terminal. It never uses an external service.
 const SOURCE := "res://gameplay/isle_promo_laptop.gd"
 const ROOT_NAME := &"IslePromoLaptop"
-const SITE := Vector2(1.02, 1.80)
+const SITE := preload("res://economy/island_tourism.gd").AD_TERMINAL_SITE
 const Growth = preload("res://economy/market_growth.gd")
 const Surfaces = preload("res://gameplay/coast_surfaces.gd")
 
 var _level := 0
+var _hinged_screen: Node3D
+var _screen_motion: Tween
+var _activity_light: StandardMaterial3D
+var _is_in_use := false
 var _readout: Label3D
 var _off: StandardMaterial3D
 var _on: StandardMaterial3D
@@ -61,6 +65,8 @@ func _ready() -> void:
 		_box(self,Vector3(0.061,0.035,0.027),Vector3(x,0.812,-0.147),gasket)
 
 	var screen := Node3D.new()
+	screen.name = &"LaptopHingedScreen"
+	_hinged_screen = screen
 	add_child(screen)
 	screen.position=Vector3(0,0.813,-0.151)
 	screen.rotation.x = deg_to_rad(-15.0)
@@ -80,7 +86,22 @@ func _ready() -> void:
 		var step := 0.347 / float(sections)
 		_bars.append(_box(screen,Vector3(step*0.82,0.026,0.003),
 			Vector3(-0.1735+step*(float(i)+0.5),0.074,0.036),_off))
+	_activity_light = _finish(Color("#537d73"), 0.55)
+	_activity_light.emission_enabled = true
+	_activity_light.emission = Color("#84f6cc")
+	_activity_light.emission_energy_multiplier = 0.09
+	_box(screen,Vector3(0.024,0.011,0.004),Vector3(0.160,0.040,0.030),_activity_light)
 	_apply_level()
+
+func set_interaction_active(active: bool) -> void:
+	if not is_instance_valid(_hinged_screen) or active == _is_in_use:
+		return
+	_is_in_use = active
+	if _screen_motion:
+		_screen_motion.kill()
+	_screen_motion = create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
+	_screen_motion.tween_property(_hinged_screen, "rotation:x", deg_to_rad(-22.0 if active else -15.0), 0.20)
+	_screen_motion.tween_property(_activity_light, "emission_energy_multiplier", 0.95 if active else 0.09, 0.15)
 
 func set_ad_level(level: int) -> void:
 	var next := clampi(level,0,Growth.AD_PRICES.size())

@@ -251,6 +251,16 @@ func _layout() -> void:
 		# Center a single key close to its actual footprint. Long combined or
 		# multiple actions can still flow across two rows without clipping.
 		var lane_max := minf(680.0,usable*.70) if roomy else maxf(158.0,minf(425.0,(size.x-245.0)*.5-edge))
+		# At compact desktop sizes only, the compass's left palm and the
+		# coconut's wet grip sit directly above the belt. Route a short
+		# instruction into the clear central gap below the session notice.
+		# Keep multi-action prompts and photo framing in their established lanes.
+		var compact_grip_hint := roomy and _belt_ready and size.x>=900.0 and size.x<=1000.0 and size.y>=580.0 and size.y<=720.0 \
+			and _key_source.size()<=1 and _hint.text.count("\n")==0 and _prompt.text.length()+_hint.text.length()<160 \
+			and (_hand_active==0 or (_hand_active>0 and _hand_tier==0 and int(_hand_slots[_hand_active-1])==1 \
+			and _key_source.size()==1 and _key_source[0].ends_with(" у кромки")))
+		if compact_grip_hint:
+			lane_max = minf(lane_max,usable-2.*top_width-16.)
 		var content_width := 150.0
 		if _prompt.visible:
 			content_width = maxf(content_width,_label_width(_prompt)+8.0)
@@ -264,6 +274,8 @@ func _layout() -> void:
 		var action_width := minf(lane_max,ceilf(content_width+20.0))
 		var action_bottom := bottom - gear_height - 8.0 if roomy else _money.position.y-7.0
 		var lane := (size.x-action_width)*.5 if roomy else size.x-edge-action_width
+		if compact_grip_hint:
+			action_bottom = floorf(size.y*.285)
 		if photo_safe and lane < _gear.position.x+_gear.size.x and lane+action_width > _gear.position.x:
 			action_bottom = minf(action_bottom,_gear.position.y-7.0)
 		if _viewfinder_visible and lane < size.x*.5+caption_half_width and size.y<475.0:

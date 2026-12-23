@@ -1,31 +1,48 @@
 extends Node3D
-## Low-poly partner view. Immutable cached meshes; no viewmodel, collider, or inventory.
-const Joints = preload("res://gameplay/harbor_joinery.gd")
-const CompassProp=preload("res://gameplay/pocket_compass_prop.gd")
+## Partner and camera use the same prop builders and hand shapes. No Session data is
+## written here. Bake each equipped silhouette once, outside the tree: no running
+## viewmodel, duplicate camera animations, colliders or per-frame mesh rebuilding.
+const Vessel = preload("res://gameplay/trade_vessel.gd")
+const Hands = preload("res://gameplay/crew_hands.gd")
+const CompassProp = preload("res://gameplay/pocket_compass_prop.gd")
 const COMPASS_KEY := 100
-var _compass_prop:Node3D
-const DARK := Color("#40535a")
-const WOOD := Color("#8d5433")
-const IVORY := Color("#f4dbae")
-const STEEL := Color("#a7c0bf")
-const TEAL := Color("#4b8789")
-const SUN := Color("#eca450")
-const WATER := Color("#5dc5c3")
 static var _cache: Dictionary = {}
+static var _sculpts: Dictionary = {}
 var _body := MeshInstance3D.new()
 var _fill := MeshInstance3D.new()
+var _extra := MeshInstance3D.new()
+var _compass_prop: Node3D
+var _moving: Array = []
 var _key := -1
 var _tier := 0
 var _kit := 0
+var _seat := 0
 var _grip := Vector3.ZERO
 var _support := Vector3.ZERO
+var _skin := StandardMaterial3D.new()
+var _left_rest:=Transform3D.IDENTITY
+var _left_wrist:=Vector3.ZERO
+var _palms: Array[MeshInstance3D] = []
 
 func _ready() -> void:
-	add_child(_body)
-	add_child(_fill)
+	for node in [_body,_fill,_extra]:
+		add_child(node)
 	_body.name = "ToolMesh"
 	_fill.name = "WaterMark"
-	_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_extra.name = "WaterVolume"
+	for idx in 2:
+		var hand := MeshInstance3D.new()
+		hand.name = "FittedLeftHand" if idx==0 else "FittedRightHand"
+		hand.material_override = _skin
+		add_child(hand)
+		_palms.append(hand)
+	set_seat(_seat)
+
+func set_seat(seat: int) -> void:
+	_seat=clampi(seat,0,1)
+	_skin.roughness=.76
+	_skin.vertex_color_use_as_albedo=true
+	_skin.albedo_color=Color("#dd9c75") if _seat==0 else Color("#ca8e64")
 
 func grip() -> Vector3:
 	return _grip
@@ -34,16 +51,57 @@ func support() -> Vector3:
 	return _support
 
 func two_hands() -> bool:
-	return _key != COMPASS_KEY and _kit in [0,2,3] and (_tier != 1 or _kit != 0)
+	return not is_compass()
 
 func is_compass() -> bool:
-	return _key == COMPASS_KEY
+	return _key==COMPASS_KEY
+
+static func _hand_mesh(kind: int, side: int) -> Mesh:
+	var index:=kind*2+side
+	if not _sculpts.has(index):
+		var scenes: Array = [[Hands.CUP_L,Hands.CUP_R],[Hands.BAIL_L,Hands.BAIL_R],[Hands.TUBE_L,Hands.TUBE_R],[Hands.BAR_L,Hands.BAR_R],[Hands.BRACE_L,Hands.BRACE_R],[Hands.EDGE_L,Hands.BRACE_R]]
+		var tmp: Node = scenes[kind][side].instantiate()
+		var surface := tmp as MeshInstance3D
+		if not surface: surface=tmp.find_child("GripShape",true,false) as MeshInstance3D
+		_sculpts[index]=surface.mesh
+		tmp.free()
+	return _sculpts[index]
+
+func _fit_hand(side:int,anchor:Dictionary) -> Vector3:
+	var h := _palms[side]
+	var k := int(anchor.shape)
+	h.visible=true
+	h.mesh=_hand_mesh(k,side)
+	h.transform=anchor.xf
+	# Camera grips start on the near half for POV readability. The partner
+	# should instead see curved fingertips at both side rims, not an item
+	# covering both hands. Follow the actual 0.91-depth shell, not its AABB.
+	if k==Hands.Shape.CUP:
+		var ellipse:=Basis.from_scale(Vector3(1.,1.,.91))
+		var roll:=Basis(Vector3.UP,deg_to_rad(52. if side==1 else -52.))
+		h.transform=Transform3D(ellipse*roll*ellipse.inverse(),Vector3.ZERO)*h.transform
+	# End at the sculpted sleeve opening (not the palm centre); original
+	# avatar forearms solve here and the replacement pads sit on the prop.
+	if k==Hands.Shape.EDGE and side==0:
+		# The camera view uses the near edge of a metal lip/box. Use its opposing
+		# front edge for the onlooker: same rim/floor height, four hooked pads,
+		# without asking the avatar's left wrist to cross the right shoulder.
+		var old:=h.transform
+		var forward_side:=Vector3(old.origin.x,old.origin.y,-old.origin.z)
+		h.transform=Transform3D(Basis(Vector3.UP,PI)*old.basis,forward_side)
+	var sx := -1. if side==0 else 1.
+	var wrist:Vector3
+	match k:
+		Hands.Shape.CUP: wrist=Vector3(.137*sx,-.106,.133)
+		Hands.Shape.BRACE, Hands.Shape.EDGE: wrist=Vector3(.086*sx,-.073,.115)
+		_:
+			var depth:float=[0.,.006,.011,.026][k]
+			wrist=Vector3(.073*sx,-.025,.098+depth)
+	return h.transform*wrist
 
 func select_compass() -> bool:
 	if is_compass(): return false
 	_key=COMPASS_KEY
-	_grip=Vector3(-.052,-.014,.028)
-	_support=Vector3.ZERO
 	if not is_instance_valid(_compass_prop):
 		_compass_prop=CompassProp.new()
 		_compass_prop.name="RemotePocketCompass"
@@ -51,173 +109,149 @@ func select_compass() -> bool:
 	_compass_prop.show()
 	_body.hide()
 	_fill.hide()
+	_extra.hide()
+	_grip=_fit_hand(0,Hands.compass_anchor())
+	_support=Vector3.ZERO
+	_palms[1].hide()
 	return true
 
-func select(tier: int, kit: int, amount: int, capacity: int) -> bool:
+func select(tier:int,kit:int,amount:int,capacity:int)->bool:
 	if is_instance_valid(_compass_prop): _compass_prop.hide()
 	_body.show()
-	_tier = clampi(tier,0,9)
-	_kit = clampi(kit,0,3)
-	var key := _tier if _kit == 0 else 10 + _kit
-	var ratio := clampf(float(amount)/maxf(1.0,capacity),0.0,1.0)
-	var changed := key != _key
+	_tier=clampi(tier,0,9)
+	_kit=clampi(kit,0,3)
+	var key := _tier if _kit==0 else 10+_kit
+	var changed := key!=_key
 	if changed:
-		_key = key
+		_key=key
 		if not _cache.has(key):
-			_cache[key] = _make(key)
-		var data: Dictionary = _cache[key]
-		_grip = data.grip
-		_support = data.support
-		_body.mesh = data.body
-		_fill.mesh = data.fill
-	var data: Dictionary = _cache[key]
-	_fill.visible = amount > 0
-	if amount > 0:
-		var floor: Vector3 = data.floor
-		var rise: Vector3 = data.rise
-		_fill.position = floor
-		_fill.scale = Vector3.ONE
-		if key in [0,1,11]:
-			_fill.position.y += rise.y * ratio
-		else:
-			_fill.scale.y = maxf(.012,ratio)
-			_fill.position.y += rise.y * ratio*.5
+			_cache[key]=_build(_tier,_kit)
+		var data:Dictionary=_cache[key]
+		_body.mesh=data.body
+		_moving=data.moving
+		var anchors:=Hands.grip_anchors(_tier,_kit)
+		_support=_fit_hand(0,anchors[0])
+		_left_rest=_palms[0].transform
+		_left_wrist=_left_rest.affine_inverse()*_support
+		_grip=_fit_hand(1,anchors[1])
+	var ratio:=clampf(float(amount)/maxf(1.,capacity),0.,1.)
+	for i in 2:
+		var node := _fill if i==0 else _extra
+		node.visible=amount>0 and i<_moving.size()
+		if i<_moving.size():
+			var moving:Dictionary=_moving[i]
+			node.mesh=moving.mesh
+			if node.visible:
+				var src:Transform3D=moving.lo
+				var dst:Transform3D=moving.hi
+				node.transform=src.interpolate_with(dst,ratio)
 	return changed
 
-static func _tint() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = .70
-	return m
+# Merge authored instances by material so e.g. dozens of coconut husk fibres
+# require only a few draw calls rather than duplicating a second viewmodel.
+static func _gather(n:Node3D, parent_xf:Transform3D, skip:Array, groups:Dictionary)->void:
+	if n in skip: return
+	var xf:=parent_xf*n.transform
+	var leaf:=n as MeshInstance3D
+	if leaf and leaf.mesh:
+		for s in leaf.mesh.get_surface_count():
+			var mat:Material=leaf.material_override if leaf.material_override else leaf.get_active_material(s)
+			if not groups.has(mat):
+				var st:=SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				st.set_material(mat)
+				groups[mat]=st
+			(groups[mat] as SurfaceTool).append_from(leaf.mesh,s,xf)
+	for child in n.get_children():
+		if child is Node3D: _gather(child,xf,skip,groups)
 
-static func _start() -> SurfaceTool:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_material(_tint())
-	return st
+static func _batch(n:Node3D,xf:Transform3D,skip:Array)->ArrayMesh:
+	var groups:Dictionary={}
+	_gather(n,xf,skip,groups)
+	var result:=ArrayMesh.new()
+	for st:SurfaceTool in groups.values():
+		st.commit(result)
+	return result
 
-static func _make(key: int) -> Dictionary:
-	var a := _start()
-	var w := _start()
-	var grip_point := Vector3.ZERO
-	var support_point := Vector3.ZERO
-	var floor := Vector3.ZERO
-	var rise := Vector3.ZERO
-	if key == 0:
-		_open(a,[[.008,-.064],[.045,-.061],[.078,-.044],[.101,-.010],[.102,.028],[.087,.058]],WOOD)
-		_open(a,[[.087,.058],[.080,.067],[.061,.066]],IVORY)
-		_open(a,[[.061,.066],[.053,.040],[.007,.016]],Color("#b28f67"))
-		_open(w,[[.055,0],[0,0]],WATER)
-		grip_point=Vector3(.069,-.043,.010)
-		support_point=Vector3(-.065,-.047,.015)
-		floor=Vector3(0,.028,0)
-		rise.y=.028
-	elif key == 1:
-		_open(a,[[0,-.091],[.088,-.091],[.123,.091]],STEEL)
-		_open(a,[[.123,.091],[.123,.098],[.112,.101],[.108,.091]],IVORY.darkened(.11))
-		_open(a,[[.108,.091],[.085,-.073],[0,-.075]],DARK)
-		var prev := Vector3(.122,.080,0)
-		for i in range(1,13):
-			var t := PI*i/12.0
-			var p := Vector3(cos(t)*.122,.080+sin(t)*.112,-.040*sin(t))
-			_rod(a,prev,p,.005,DARK)
-			prev=p
-		_rod(a,Vector3(-.043,.188,-.040),Vector3(.043,.188,-.040),.013,WOOD)
-		_open(w,[[.084,0],[0,0]],WATER)
-		grip_point=Vector3(0,.188,-.040)
-		floor=Vector3(0,-.053,0)
-		rise.y=.137
-	elif key == 11:
-		_open(a,[[0,-.045],[.07,-.044],[.088,.020],[.089,.042]],STEEL)
-		_open(a,[[.089,.042],[.083,.044],[.080,.035],[.04,-.029],[0,-.032]],DARK)
-		_rod(a,Vector3(.067,.029,0),Vector3(.201,.072,.020),.014,STEEL)
-		_rod(a,Vector3(.171,.060,.019),Vector3(.252,.083,.024),.023,DARK)
-		_open(w,[[.071,0],[0,0]],WATER)
-		grip_point=Vector3(.215,.073,.023)
-		floor=Vector3(0,-.012,0)
-		rise.y=.045
-	elif key == 12:
-		_box(a,Vector3(.043,-.021,.001),Vector3(.193,.143,.151),TEAL)
-		_box(a,Vector3(.058,.093,0),Vector3(.11,.026,.057),DARK)
-		_rod(a,Vector3(.010,.057,0),Vector3(.010,.092,0),.010,DARK)
-		_rod(a,Vector3(.107,.057,0),Vector3(.107,.092,0),.010,DARK)
-		var start := Vector3(-.062,.037,-.080)
-		for i in 28:
-			var t := TAU*1.61*float(i+1)/28.0
-			var z := .082-t*.001
-			var r := .066-.037*float(i)/28.0
-			var p := Vector3(-.067+cos(t)*r,.014+sin(t)*r,-z)
-			_rod(a,start,p,.010,SUN)
-			start=p
-		grip_point=Vector3(.065,.092,.008)
-		support_point=Vector3(-.052,-.014,.028)
-		_box(a,Vector3(.113,-.009,-.075),Vector3(.020,.091,.014),DARK)
-		_box(w,Vector3.ZERO,Vector3(.012,.083,.004),WATER)
-		floor=Vector3(.113,-.048,-.084)
-		rise.y=.083
+static func _to_root(n:Node3D,owner_node:Node)->Transform3D:
+	var xf:=n.transform
+	var p:=n.get_parent() as Node3D
+	while p and p!=owner_node:
+		xf=p.transform*xf
+		p=p.get_parent() as Node3D
+	return xf
+
+static func _build(tier:int,kit:int)->Dictionary:
+	# Construct only this variant. The staging node never enters the SceneTree,
+	# so it cannot poll input, run a viewmodel, or touch a camera.
+	var src:=Vessel.new()
+	for node in [src.coconut,src.bucket,src.jerrycan,src.field_tank,src._hands]:
+		src.add_child(node)
+	var model:Node3D
+	var moving_nodes:Array=[]
+	if kit>0:
+		src._make_kit(kit)
+		src._active_kit=kit
+		model=src._kit_models[kit]
+		moving_nodes.append(src._kit_gauges[kit].bar)
+		if kit==1: moving_nodes.append(src._kit_surface)
+		if kit==3: moving_nodes.append(src._bladder_fill)
+	elif tier>=4:
+		src._make_advanced_tool(tier)
+		model=src._advanced_tools[tier]
+		src._active_advanced=tier
+		moving_nodes.append(src._advanced_fills[tier])
 	else:
-		var bladder := key == 13
-		var width := .224 if key==2 else (.255 if key==3 or bladder else .25+.009*(key-4))
-		var tall := .241 if key==2 else (.272 if key==3 or bladder else .25+.009*(key-4))
-		var deep := .153 if key==2 else .175
-		var tint := TEAL if key in [2,3,13] else TEAL.lerp(SUN,float(key-4)*.13)
-		var front := -deep*.5
-		_box(a,Vector3(0,0,0),Vector3(width,tall,deep),tint)
-		_box(a,Vector3(0,-tall*.38,0),Vector3(width*.98,.025,deep*1.04),DARK)
-		_box(a,Vector3(0,tall*.50,0),Vector3(width*.61,.025,.060),DARK)
-		_rod(a,Vector3(-width*.22,tall*.45,0),Vector3(-width*.22,tall*.67,0),.012,DARK)
-		_rod(a,Vector3(width*.22,tall*.45,0),Vector3(width*.22,tall*.67,0),.012,DARK)
-		_rod(a,Vector3(-width*.22,tall*.67,0),Vector3(width*.22,tall*.67,0),.013, DARK)
-		_rod(a,Vector3(width*.39,tall*.45,0),Vector3(width*.39,tall*.55,0),.026,STEEL)
-		grip_point=Vector3(width*.06,tall*.67,0)
-		support_point=Vector3(-width*.48,tall*.14,.021)
-		_box(a,Vector3(width*.28,.004,front-.005),Vector3(.029,tall*.68,.013),DARK)
-		_box(w,Vector3.ZERO,Vector3(.019,tall*.60,.005),WATER)
-		floor=Vector3(width*.28,-tall*.30,front-.015)
-		rise.y=tall*.6
-	a.index()
-	w.index()
-	return {"body":a.commit(),"fill":w.commit(),"grip":grip_point,"support":support_point,"floor":floor,"rise":rise}
+		match tier:
+			0:
+				src._make_coconut()
+				model=src.coconut
+				moving_nodes.append(src.coconut_water)
+			1:
+				src._make_bucket()
+				model=src.bucket
+				moving_nodes.append(src.bucket_water)
+			2:
+				src._make_jerrycan()
+				model=src.jerrycan
+				moving_nodes.append(src.jerrycan_fill)
+			3:
+				src._make_field_tank()
+				model=src.field_tank
+				moving_nodes.append(src.field_tank_fill)
+	# Paint supplies the exact same water height/radius/gauge extents as the
+	# camera outfit. Placeholder nodes for the two unselected open vessels
+	# remain off-tree and are freed with the scratch builder.
+	for property in [&"bucket_water",&"coconut_water"]:
+		if not is_instance_valid(src.get(property)):
+			var dummy:=Node3D.new()
+			src.set(property,dummy)
+			src.add_child(dummy)
+	src._contents_tier=tier if kit==0 else 0
+	src._contents_kit=kit
+	var body:=_batch(model,Transform3D.IDENTITY,moving_nodes)
+	src._paint_contents(.00001)
+	var water:Array=[]
+	for n:Node3D in moving_nodes:
+		var unit:Transform3D=n.transform
+		n.transform=Transform3D.IDENTITY
+		water.append({"mesh":_batch(n,Transform3D.IDENTITY,[]),"lo":Transform3D.IDENTITY})
+		n.transform=unit
+		water.back().lo=_to_root(n,src)
+	src._paint_contents(1.)
+	for i in moving_nodes.size():
+		water[i].hi=_to_root(moving_nodes[i],src)
+	src.free()
+	return {"body":body,"moving":water}
 
-static func _append(out: SurfaceTool,m: Mesh,origin: Vector3,basis: Basis,c: Color) -> void:
-	var a := m.surface_get_arrays(0)
-	var xyz: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-	var normal: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-	var indices = a[Mesh.ARRAY_INDEX]
-	for i in (indices if indices != null and not indices.is_empty() else range(xyz.size())):
-		out.set_color(c)
-		out.set_normal((basis*normal[i]).normalized())
-		out.add_vertex(origin+basis*xyz[i])
 
-static func _box(out: SurfaceTool, at: Vector3,size: Vector3,c: Color) -> void:
-	_append(out,Joints.make(size,.014),at,Basis.IDENTITY,c)
-
-static func _rod(out: SurfaceTool,a: Vector3,b: Vector3,r: float,c: Color) -> void:
-	var m := CylinderMesh.new()
-	m.height=a.distance_to(b)
-	m.top_radius=r
-	m.bottom_radius=r
-	m.radial_segments=7
-	m.rings=0
-	_append(out,m,a.lerp(b,.5),Basis(Quaternion(Vector3.UP,(b-a).normalized())),c)
-
-static func _triangle(out: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,tone: Color) -> void:
-	var n := (c-a).cross(b-a).normalized()
-	if n.is_zero_approx():
-		return
-	for p: Vector3 in [a,b,c]:
-		out.set_normal(n)
-		out.set_color(tone)
-		out.add_vertex(p)
-
-static func _open(out: SurfaceTool, rows: Array,tone: Color) -> void:
-	for i in rows.size()-1:
-		for j in 18:
-			var phi := TAU*j/18.0
-			var ph2 := TAU*(j+1)/18.0
-			var a := Vector3(cos(phi)*rows[i][0],rows[i][1],sin(phi)*rows[i][0])
-			var b := Vector3(cos(ph2)*rows[i][0],rows[i][1],sin(ph2)*rows[i][0])
-			var c := Vector3(cos(ph2)*rows[i+1][0],rows[i+1][1],sin(ph2)*rows[i+1][0])
-			var d := Vector3(cos(phi)*rows[i+1][0],rows[i+1][1],sin(phi)*rows[i+1][0])
-			_triangle(out,a,b,c,tone)
-			_triangle(out,a,c,d,tone)
+func lift_support(weight:float,kind:int)->void:
+	if is_compass() or _key<0:return
+	var pad:=_left_rest
+	if weight>0.:
+		var pivot:=_left_rest*_left_wrist
+		var twist:=Basis(Vector3.RIGHT,(-.30 if kind==4 else -.19)*weight)
+		pad.basis=twist*_left_rest.basis
+		pad.origin=pivot-pad.basis*_left_wrist+weight*Vector3(-.044,.061,-.108)
+	_palms[0].transform=pad
+	_support=pad*_left_wrist

@@ -28,12 +28,12 @@ func run()->void:
 	for i in 180:
 		camera.position.z=-.03*i
 		v._process(1.0/60)
-		max_sway=maxf(max_sway,v.position.distance_to(v.REST_POS))
+		max_sway=maxf(max_sway,v.position.distance_to(v.hand_rest_position()))
 	check(max_sway>0.009 and max_sway<.015,"walking hands and vessel sway together")
 	for i in 120:
 		camera.position.y+=.004
 		v._process(1.0/60)
-	check(v.position.distance_to(v.REST_POS)<0.0001,"returns to rest on vertical motion")
+	check(v.position.distance_to(v.hand_rest_position())<0.0001,"returns to rest on vertical motion")
 	camera.free()
 	print("CREW HANDS ", "PASS" if bad==0 else "FAIL","; 2 roles x 10 tiers x 4 kits, two meshes, peak sway ",max_sway)
 	quit(bad)

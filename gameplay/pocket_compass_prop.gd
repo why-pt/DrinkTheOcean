@@ -15,6 +15,11 @@ func _ready()->void:
 	var face:=_mat("#f5e3b1",.82,.05,.22)
 	var red:=_mat("#c34f43",.65,.18,.17)
 	_disc(self,"PatinatedCase",.094,.088,.027,Vector3(0,-.013,0),dark,64)
+	# Leather half-case with two rolled edges. Its lower edge sits against
+	# the under-palm; the needle, porcelain face and bearing remain unobstructed.
+	var hide_leather:=_mat("#764f37",.87,.02,.025)
+	_disc(self,"LeatherBoot",.091,.081,.017,Vector3(0,-.023,0),hide_leather,64)
+	_ring(self,"LeatherWelt",.089,.0021,Vector3(0,-.015,0),_mat("#a78051",.82,.05,.025))
 	_disc(self,"RolledBezel",.093,.093,.012,Vector3(0,.006,0),brass,64)
 	_disc(self,"DialPorcelain",.084,.084,.004,Vector3(0,.012,0),face,64)
 	_ring(self,"BrightLip",.087,.0023,Vector3(0,.0138,0),pale)
@@ -34,6 +39,19 @@ func _ready()->void:
 	_solid(self,"LubberMark",[Vector3(-.005,.016,-.086),Vector3(.005,.016,-.086),Vector3(0,.016,-.078)],dark)
 	_north.name=&"NorthRing";add_child(_north)
 	_solid(_north,"NorthInset",[Vector3(0,.016,-.073),Vector3(-.005,.016,-.061),Vector3(.005,.016,-.061)],green)
+	# An actual printed compass rose lives in the case UNDER the moving
+	# needle, turning with north, rather than a HUD arrow. One mesh for all rays.
+	var rose:Array=[];var shadow:Array=[]
+	for i in 8:
+		var turn:=Basis(Vector3.UP,TAU*i/8.)
+		var ray:=.046 if i%2==0 else .030
+		var point:=turn*Vector3(0,.0148,-ray)
+		var left:=turn*Vector3(-.0045,.0148,-.012)
+		var right:=turn*Vector3(.0045,.0148,-.012)
+		var middle:=turn*Vector3(0,.0148,-.006)
+		rose.append_array([left,point,middle]);shadow.append_array([middle,point,right])
+	_solid(_north,"RoseSeaInk",rose,_mat("#91a99a",.85,.02,.03))
+	_solid(_north,"RoseSandInk",shadow,_mat("#c9ae76",.82,.03,.03))
 	# Raised split needle, finely folded flanks catch the island sun.
 	_needle.name=&"RouteNeedle";add_child(_needle)
 	_wing(_needle,"VermilionPoint",-.061,red)

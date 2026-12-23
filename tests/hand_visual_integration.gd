@@ -70,7 +70,8 @@ func dial()->void:
 		for vertex:Vector3 in hand.mesh.surface_get_arrays(k)[Mesh.ARRAY_VERTEX]:
 			var q:Vector3=to_dial*vertex;var r:=Vector2(q.x,q.z).length()
 			if r<.081 and q.y>.014:inside_face+=1
-			if r<.085:nearest=minf(nearest,absf(q.y+.0265))
+			# The final .15 has an actual leather boot below the brass .14 case.
+			if r<.081:nearest=minf(nearest,absf(q.y+.0315))
 	ck(inside_face==0 and nearest<.001,"actual finger/case contact without covering face: "+str(nearest)+" m")
 	comp.set_crew_slot(s.slot(1))
 	var ticks:MultiMeshInstance3D=comp._face.get_node("MinuteMarks")

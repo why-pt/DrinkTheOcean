@@ -25,8 +25,8 @@ func _place(xz: Vector2, look: Vector3) -> void:
 func _seek(t: float) -> void:
 	if vessel.has_method("_present_action") and vessel._action_kind!=0:
 		vessel._action_time = clampf(t,0.0,1.0)*vessel._action_duration
-		vessel.position = vessel.REST_POS
-		vessel.rotation_degrees = vessel.REST_ROTATION
+		vessel.position = vessel.hand_rest_position()
+		vessel.rotation_degrees = vessel._rest_angles()
 		vessel._present_action(t)
 
 func _run() -> void:

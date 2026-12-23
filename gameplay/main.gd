@@ -49,6 +49,9 @@ var crosshair: = Label.new()
 var deckhands: = {}
 var _remote_crew_before: = PackedInt64Array()
 var _remote_crew_peer: = 0
+var _remote_station_before:=PackedInt64Array()
+var _remote_station_at:=Vector2.INF
+var _remote_station_other:=Vector2.INF
 var session: = Session.new()
 const RoomTunnel = preload("res://network/room_tunnel.gd")
 const ROOM_DEFAULT_GAME_PORT: = 24567
@@ -186,8 +189,13 @@ func _ready() -> void :
 	_refresh_lobby_slots()
 	layer.add_child(trade_shop)
 	trade_shop.setup(session)
-	trade_shop.opened.connect( func(): Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
+	trade_shop.opened.connect( func():
+		trade_vessel.set_station_use(true)
+		pocket_compass.set_station_use(true)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
 	trade_shop.closed.connect( func():
+		trade_vessel.set_station_use(false)
+		pocket_compass.set_station_use(false)
 		trade_island.set_harbor_work_surface(&"")
 		if trade_active and not game_settings.visible:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -748,6 +756,9 @@ func _refresh() -> void :
 func _refresh_remote_crew_loadout() -> void :
 	if not trade_active or deckhands.is_empty() or session.connecting:
 		_remote_crew_before.clear()
+		_remote_station_before.clear()
+		_remote_station_at=Vector2.INF
+		_remote_station_other=Vector2.INF
 		_remote_crew_peer = 0
 		return
 	var actor_id: int = deckhands.keys()[0]
@@ -766,6 +777,10 @@ func _refresh_remote_crew_loadout() -> void :
 	var at: Vector2 = session.positions[actor_id]
 	remote.align_landing_from_snapshot(Vector3(at.x, session.actor_foot_y(actor_id), at.y), 
 		session.actor_airborne(actor_id), Session.OpenMap.foot_y)
+	var local_at:Vector2=session.positions.get(multiplayer.get_unique_id(),Vector2.INF)
+	var station_row:=PackedInt64Array([session.register_tokens,session.tokens,session.served_count,
+		int(session.market.pressure),int(session.market.filter),int(session.market_pipe_complete()),
+		int(session.market.ad),tier0,tier1,int(session.scoop_masks[0]),int(session.scoop_masks[1])])
 	if before_peer == actor_id:
 		var action: = RemoteCrewActions.compare(_remote_crew_before, row, slot)
 		if action == RemoteCrewActions.SCOOP:
@@ -777,6 +792,24 @@ func _refresh_remote_crew_loadout() -> void :
 			remote.show_confirmed_action(action, aim)
 		elif action == RemoteCrewActions.POUR:
 			remote.show_confirmed_action(action, Balance.TRADE_TANK)
+		elif action==RemoteCrewActions.NONE:
+			var kind:=RemoteCrewActions.station(_remote_station_before,station_row,slot)
+			var site:=Vector2.INF
+			var radius:float=Balance.TRADE_INTERACT_RADIUS
+			match kind:
+				RemoteCrewActions.COUNTER: site=Balance.TRADE_REGISTER
+				RemoteCrewActions.SHOP: site=Balance.TRADE_SHOP
+				RemoteCrewActions.TERMINAL:
+					site=Tourism.AD_TERMINAL_SITE
+					radius=Tourism.AD_TERMINAL_RADIUS
+				RemoteCrewActions.VALVE:
+					site=session.market_work_position()
+					radius=Session.PIPE_TOUCH_RADIUS
+			if kind!=RemoteCrewActions.NONE and RemoteCrewActions.isolated_actor(at,local_at,_remote_station_at,_remote_station_other,site,radius):
+				remote.show_confirmed_action(kind,site)
+	_remote_station_before=station_row
+	_remote_station_at=at
+	_remote_station_other=local_at
 	_remote_crew_before = row
 
 func _build_trade_hud(layer: CanvasLayer) -> void :

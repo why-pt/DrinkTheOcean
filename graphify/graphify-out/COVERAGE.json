@@ -1,8 +1,8 @@
 {
   "graphify_version": "0.9.132",
   "gd_parser_version": "0.10.0",
-  "project_version": "0.2.0-preview.14",
-  "gd_files": 303,
+  "project_version": "0.2.0-preview.15",
+  "gd_files": 309,
   "gd_files_with_parse_errors": [
     {
       "file": "economy/buyer_arrival_rules.gd",
@@ -183,12 +183,13 @@
     {
       "file": "gameplay/crew_hands.gd",
       "lines": [
-        53,
-        53,
-        53,
-        53,
-        145,
-        148
+        105,
+        105,
+        105,
+        105,
+        238,
+        241,
+        241
       ]
     },
     {
@@ -214,6 +215,13 @@
     {
       "file": "gameplay/harbor_canvas.gd",
       "lines": []
+    },
+    {
+      "file": "gameplay/held_prop_finish.gd",
+      "lines": [
+        54,
+        54
+      ]
     },
     {
       "file": "gameplay/island_events.gd",
@@ -367,19 +375,24 @@
     {
       "file": "gameplay/main.gd",
       "lines": [
-        384,
-        764,
-        767,
-        777,
-        779,
-        882,
-        883,
-        884,
-        885,
-        994,
-        996,
-        998,
-        1000
+        392,
+        775,
+        778,
+        792,
+        794,
+        800,
+        801,
+        802,
+        805,
+        809,
+        915,
+        916,
+        917,
+        918,
+        1027,
+        1029,
+        1031,
+        1033
       ]
     },
     {
@@ -418,6 +431,20 @@
       ]
     },
     {
+      "file": "gameplay/remote_crew_actions.gd",
+      "lines": [
+        44
+      ]
+    },
+    {
+      "file": "gameplay/remote_crew_gear.gd",
+      "lines": [
+        95,
+        96,
+        96
+      ]
+    },
+    {
       "file": "gameplay/resort_obstacles.gd",
       "lines": [
         38
@@ -448,18 +475,17 @@
     {
       "file": "gameplay/trade_avatar.gd",
       "lines": [
-        60,
-        70
+        88
       ]
     },
     {
       "file": "gameplay/trade_hud_v2.gd",
       "lines": [
         179,
-        286,
-        292,
-        313,
-        313
+        298,
+        304,
+        325,
+        325
       ]
     },
     {
@@ -487,8 +513,8 @@
     {
       "file": "gameplay/trade_vessel.gd",
       "lines": [
-        605,
-        667
+        766,
+        838
       ]
     },
     {
@@ -640,6 +666,12 @@
       ]
     },
     {
+      "file": "tests/qa_prop15_contacts.gd",
+      "lines": [
+        10
+      ]
+    },
+    {
       "file": "tests/remote_crew_action_observer.gd",
       "lines": [
         24,
@@ -718,17 +750,17 @@
       ]
     }
   ],
-  "resource_files": 32,
+  "resource_files": 33,
   "native_code_files": 5,
-  "nodes": 3099,
-  "edges": 7906,
-  "module_nodes": 368,
-  "module_edges": 930,
-  "communities": 176,
-  "unresolved_member_call_occurrences": 10653,
+  "nodes": 3158,
+  "edges": 8030,
+  "module_nodes": 381,
+  "module_edges": 948,
+  "communities": 184,
+  "unresolved_member_call_occurrences": 10914,
   "confidence": {
-    "EXTRACTED": 3811,
-    "INFERRED": 4095
+    "EXTRACTED": 3882,
+    "INFERRED": 4148
   },
-  "gd_source_hash": "94e90a6792864c7e6aa3db96a8cb8c55e8168a24cd474a899eaead712fcbde39"
+  "gd_source_hash": "f939647cef9ae83eb92d819736954ebba87d8dc40654ce98ecf9b40c863e7f48"
 }

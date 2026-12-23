@@ -15,6 +15,12 @@ var _shins: Array[Node3D] = []
 var _feet: Array[Node3D] = []
 var _arms: Array[Node3D] = []
 var _forearms: Array[Node3D] = []
+# Original forearm meshes include a one-piece mitten; retain for an empty
+# swinging hand, use seated shaped forearm/wrist while the new hand is fitted.
+var _empty_right:MeshInstance3D
+var _replacement: Array[MeshInstance3D] = []
+var _arm_finish := StandardMaterial3D.new()
+var _wrist_finish := StandardMaterial3D.new()
 var _phase := 0.25
 var _weight := 0.0
 var _jump := 0.0
@@ -41,6 +47,22 @@ func set_crew_slot(seat: int) -> void:
 	if _model:
 		remove_child(_model)
 		_model.queue_free()
+	for lower in _replacement:
+		lower.free()
+	_replacement.clear()
+	if is_instance_valid(_empty_right): _empty_right.free()
+	_empty_right=MeshInstance3D.new()
+	_empty_right.name="RelaxedRightHand"
+	_empty_right.mesh=Gear._hand_mesh(4,1)
+	_empty_right.visible=false
+	add_child(_empty_right)
+	_arm_finish.roughness=.76
+	_arm_finish.albedo_color=Color("#dd9c75") if seat==0 else Color("#ca8e64")
+	_empty_right.material_override=_arm_finish
+	_arm_finish.vertex_color_use_as_albedo=true
+	_wrist_finish.roughness=.87
+	_wrist_finish.albedo_color=Color("#437c7b") if seat==0 else Color("#345565")
+	if is_instance_valid(_carry): _carry.set_seat(seat)
 	for bones in [_thighs,_shins,_feet,_arms,_forearms]:
 		bones.clear()
 	_model = (EFIM if seat == 0 else VLAD).instantiate() as Node3D
@@ -55,6 +77,12 @@ func set_crew_slot(seat: int) -> void:
 		_feet.append(_model.find_child("Foot"+side,true,false) as Node3D)
 		_arms.append(_model.find_child("UpperArm"+side,true,false) as Node3D)
 		_forearms.append(_model.find_child("Forearm"+side,true,false) as Node3D)
+		var lower:=MeshInstance3D.new()
+		lower.name="ForearmToGrip"+side
+		lower.mesh=_make_lower(side=="R")
+		lower.visible=false
+		add_child(lower)
+		_replacement.append(lower)
 	_pose()
 
 func set_remote_tool(tier: int, kit: int, amount: int, capacity: int, compass := false) -> void:
@@ -62,12 +90,13 @@ func set_remote_tool(tier: int, kit: int, amount: int, capacity: int, compass :=
 		_carry = Gear.new()
 		_carry.name = "RemoteCrewHeldTool"
 		add_child(_carry)
+		_carry.set_seat(_slot)
 	var changed:bool=_carry.select_compass() if compass else _carry.select(tier,kit,amount,capacity)
 	if changed:
 		_action = Actions.NONE
 
 func show_confirmed_action(kind: int, at: Vector2) -> void:
-	if kind not in [Actions.SCOOP,Actions.POUR] or not is_instance_valid(_carry) or _carry.is_compass():
+	if not is_instance_valid(_carry) or kind<Actions.SCOOP or kind>Actions.SHOP or (_carry.is_compass() and kind in [Actions.SCOOP,Actions.POUR]):
 		return
 	_action = kind
 	_action_age = 0.0
@@ -154,6 +183,37 @@ func follow(target: Vector3, delta: float, airborne: bool = false, floor_at: Cal
 		_phase = fposmod(_phase+travel.length()/(2.0*STEP),1.0)
 	_pose()
 
+func _make_lower(bracelet:bool)->ArrayMesh:
+	# Quiet elliptical anatomical loft. Origin at elbow; +Y points to wrist.
+	# Rings turn from the fuller elbow to the flat radial/ulnar wrist.
+	var dst:=ArrayMesh.new()
+	var rings: Array = [[-.045,.040,.043],[-.016,.047,.049],[.016,.051,.049],[.052,.049,.043],[.094,.043,.037],[.137,.034,.031],[.176,.027,.025],[.191,.025,.023],[.205,.023,.021]]
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(_arm_finish)
+	_loft(st,rings)
+	st.commit(dst)
+	if bracelet:
+		var band:=SurfaceTool.new()
+		band.begin(Mesh.PRIMITIVE_TRIANGLES)
+		band.set_material(_wrist_finish)
+		_loft(band,[[.149,.032,.031],[.152,.033,.0315],[.165,.030,.029],[.167,.0285,.027]])
+		band.commit(dst)
+	return dst
+
+static func _loft(st:SurfaceTool,rings:Array)->void:
+	var segments:=20
+	for ring in range(rings.size()-1):
+		for col in segments:
+			for ij:Vector2i in [Vector2i(ring,col),Vector2i(ring+1,col+1),Vector2i(ring+1,col),Vector2i(ring,col),Vector2i(ring,col+1),Vector2i(ring+1,col+1)]:
+				var row:Array=rings[ij.x]
+				var phi:=TAU*float(ij.y)/segments
+				var xx:=cos(phi)
+				var zz:=sin(phi)
+				st.set_normal(Vector3(xx/float(row[1]),.6,zz/float(row[2])).normalized())
+				st.add_vertex(Vector3(float(row[1])*xx,row[0],float(row[2])*zz))
+	st.index()
+
 func _pose() -> void:
 	var turn := TAU*_phase
 	var drop := (0.068-0.012*cos(turn*2))*_weight + .067 * _landing * _landing
@@ -187,15 +247,14 @@ func _pose() -> void:
 		_thighs[i].rotation.x=thigh
 		_shins[i].rotation.x=knee
 		_feet[i].rotation.x=-thigh-knee+(0.10*sin(TAU*t)*_weight if swing else 0.0)-0.10*_jump
-		_arms[i].rotation.x= -0.43*cos(TAU*cycle)*_weight + (0.15 if i==0 else -0.13)*_jump
-		_forearms[i].rotation.x=0.08+0.13*(0.5-0.5*cos(TAU*cycle))*_weight+0.21*_jump
+		_arms[i].rotation=Vector3(-0.43*cos(TAU*cycle)*_weight + (0.15 if i==0 else -0.13)*_jump,0,0)
+		_forearms[i].rotation=Vector3(0.08+0.13*(0.5-0.5*cos(TAU*cycle))*_weight+0.21*_jump,0,0)
 
 	if is_instance_valid(_carry):
 		_hold_tool()
 
 static func _hand_point(i: int) -> Vector3:
-	var side := -1.0 if i==0 else 1.0
-	return Vector3(-side*.012,-.153,-.016)
+	return Vector3(-.004 if i==1 else .004,-.196,0)
 
 func _hand_world(i: int) -> Vector3:
 	return _forearms[i].to_global(_hand_point(i))
@@ -221,43 +280,130 @@ func _reach_arm(i: int, palm_world: Vector3) -> void:
 	arm.quaternion = Quaternion(fore.position.normalized(),upper_aim.normalized())
 	var lower_aim := arm.global_basis.inverse()*(shoulder+axis*reach-fore.global_position).normalized()
 	fore.quaternion = Quaternion(_hand_point(i).normalized(),lower_aim.normalized())
+	_update_forearm(i)
+
+func _update_forearm(i:int)->void:
+	var fore:=_forearms[i]
+	var elbow_local:=to_local(fore.global_position)
+	var wrist_local:=to_local(_hand_world(i))
+	var delta:=wrist_local-elbow_local
+	var sleeve:=_replacement[i]
+	sleeve.position=elbow_local
+	sleeve.basis=Basis(Quaternion(Vector3.UP,delta.normalized()))*Basis.from_scale(Vector3(1.,delta.length()/.196,1.))
 
 func _hold_tool() -> void:
 	var amount := _gesture()
-	var pitch := -.6 * amount if _action == Actions.SCOOP else -1.18 * amount
+	var pitch := (-.60 if _action==Actions.SCOOP else (-1.18 if _action==Actions.POUR else -.07))*amount
+	# Wide field tank needs a shallower tipping arc than the one-handed bail.
+	if _carry._key==3 and _action==Actions.POUR:pitch=-.83*amount
+	var station:=_action>=Actions.COUNTER
+	_carry.lift_support(amount if station else 0.,_action)
 	var main_hand:=0 if _carry.is_compass() else 1
-	var offset := Vector3(-.136,1.073,-.303) if main_hand==0 else Vector3(.133,.957,-.339)
+	for i in 2:
+		_forearms[i].visible=false
+		_replacement[i].visible=true
+	var offset := Vector3(-.155,1.03,-.245) if main_hand==0 else Vector3(.138,1.015,-.235)
 	if _carry.two_hands():
-		offset.x=.047
-		if _carry._key != 0:
-			offset.y=1.07
-			offset.z=-.318
+		var deep_support:float=maxf(0.,-.14-_carry.support().y)
+		var center:=Vector3(0.,1.055+.63*deep_support,-.38)
+		if _carry._key==0: center=Vector3(0.,1.055,-.282)
+		offset=center+_carry.grip()
 	if _action == Actions.SCOOP:
-		offset += Vector3(0,-.17,-.069)*amount
+		offset += Vector3(0,-.116,-.054)*amount
 	elif _action == Actions.POUR:
-		offset += Vector3(0,.044,-.049)*amount
+		offset += Vector3(0,.052,-.057)*amount
 	offset.y -= .042 * _landing
 	offset.y += sin(TAU*_phase*2.0)*.009*_weight
 	offset.z -= .052*_jump
-	_carry.basis = Basis(Vector3.RIGHT,pitch-.13*_jump)
+	var carry_roll:=sin(TAU*_phase)*.034*_weight
+	var carry_yaw:=-.045*sin(TAU*_phase)*_weight
+	_carry.basis = Basis.from_euler(Vector3(pitch-.13*_jump,carry_yaw,carry_roll))
 	_carry.position = offset-_carry.basis*_carry.grip()
 	# Before solving the elbows, bring the requested rigid item pose to the
 	# intersection of the arms' reach spheres. Otherwise the off hand flaps
 	# below a heavy handle that is physically too far from the shoulder.
 	if _carry.two_hands():
-		for pass_index in 5:
+		for pass_index in 9:
 			_fit_tool_reach(0,_carry.support())
 			_fit_tool_reach(1,_carry.grip())
+	if _carry.two_hands():
+		_clear_carry_front()
 	_reach_arm(main_hand,_carry.to_global(_carry.grip()))
 	# Anchor the carry to the real fist even at a reach clamp, not a floating
 	# marker in front of the player. The off hand follows its authored support.
 	_carry.position = to_local(_hand_world(main_hand)) - _carry.basis*_carry.grip()
 	if _carry.two_hands():
 		_reach_arm(0,_carry.to_global(_carry.support()))
+	_empty_right.visible=_carry.is_compass()
+	if _empty_right.visible: _swing_empty_right(amount if station else 0.)
+
+# The tipped rim swings towards the chest when the high handle is used as
+# pivot. Hold the full authored prop outside the actual clothed torso plane;
+# retain exact wrist closure by solving on that plane, inside both reach discs.
+func _clear_carry_front() -> void:
+	var torso_mesh := _torso as MeshInstance3D
+	var tool_mesh := _carry._body as MeshInstance3D
+	var torso_from_local := torso_mesh.global_transform.affine_inverse()*global_transform
+	var box:AABB=torso_from_local*_carry.transform*tool_mesh.get_aabb()
+	var margin:=.010
+	var intrusion:float=box.end.z-torso_mesh.get_aabb().position.z+margin
+	if intrusion <= 0.:return
+	var front:Vector3=(global_basis.inverse()*torso_mesh.global_basis.z).normalized()
+	var desired := _carry.position-front*intrusion
+	var discs:Array=[]
+	for i in 2:
+		var hand:Vector3=_carry.support() if i==0 else _carry.grip()
+		var center:Vector3=to_local(_arms[i].global_position)-_carry.basis*hand
+		var radius:float=_forearms[i].position.length()+_hand_point(i).length()-.010
+		var height:float=front.dot(center-desired)
+		if absf(height)>=radius:return
+		discs.append([center-front*height,sqrt(radius*radius-height*height)])
+	# Closest feasible position on two-disc intersection. The closed form sees
+	# both reach limits at once; no iterative push-pull jitter at the rim.
+	var a:Vector3=discs[0][0]; var b:Vector3=discs[1][0]
+	var ra:float=discs[0][1]; var rb:float=discs[1][1]
+	var between:=b-a;var distance:=between.length()
+	if distance>ra+rb:return
+	if desired.distance_to(a)<=ra and desired.distance_to(b)<=rb:
+		_carry.position=desired
+		return
+	var fa:=a+(desired-a).limit_length(ra)
+	var fb:=b+(desired-b).limit_length(rb)
+	if fa.distance_to(b)<=rb:
+		_carry.position=fa
+		return
+	if fb.distance_to(a)<=ra:
+		_carry.position=fb
+		return
+	if distance>.00001:
+		var line:=between/distance
+		var along:float=(ra*ra-rb*rb+distance*distance)/(2.*distance)
+		var cross:=line.cross(front)*sqrt(maxf(0.,ra*ra-along*along))
+		var center_point:=a+line*along
+		var first:=center_point+cross;var second:=center_point-cross
+		_carry.position=first if first.distance_squared_to(desired)<second.distance_squared_to(desired) else second
 
 func _fit_tool_reach(i: int, point: Vector3) -> void:
 	var shoulder := to_local(_arms[i].global_position)
 	var hand := _carry.position + _carry.basis*point
 	var diff := hand-shoulder
 	var limit := _forearms[i].position.length()+_hand_point(i).length()-.010
-	_carry.position += diff.limit_length(limit)-diff
+	var inner:=absf(_forearms[i].position.length()-_hand_point(i).length())+.018
+	if diff.length_squared()<inner*inner and not diff.is_zero_approx():
+		_carry.position+=diff.normalized()*inner-diff
+	else:
+		_carry.position+=diff.limit_length(limit)-diff
+
+func _swing_empty_right(weight:float)->void:
+	# Align a relaxed, open palm to the existing gait, rather than exposing the
+	# original inseparable mitten when the left hand carries a compass.
+	var fore:=_forearms[1]
+	if weight>0.:
+		_arms[1].rotation.x+=.66*weight
+		fore.rotation.x+=.51*weight
+	_update_forearm(1)
+	var wrist:=to_local(_hand_world(1))
+	var offset:=Vector3(.086,-.073,.115)
+	var open_rotation:=Basis(Quaternion(-offset.normalized(),Vector3.DOWN))
+	_empty_right.basis=global_basis.inverse()*fore.global_basis*open_rotation
+	_empty_right.position=wrist-_empty_right.basis*offset

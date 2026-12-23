@@ -425,13 +425,13 @@ func config() (ed25519.PublicKey, int64, source, error) {
 	return pk, seq, s, e
 }
 
-const bundledVersion = "v0.2.0-preview.14"
+const bundledVersion = "v0.2.0-preview.15"
 
 // Pins for the two original files included with THIS offline bundle. Never trust a
 // neighboring checksum text file, and never treat the base as a signed new release.
 var bundledAssets = []asset{
 	{Name: gameEXE, Bytes: 97520128, SHA: "b493c1d53fb915f7805f360cfe42d1c3126e720dfc234a4b0f2feb99200f9a4b"},
-	{Name: gamePCK, Bytes: 86620944, SHA: "3279b37443a124d51e90e9b9ea40a64ebcf9147a2bab7ee4dcecc86d721ce41b"},
+	{Name: gamePCK, Bytes: 87491440, SHA: "a450177a91ed7088c9c827ade0e386c1f62db55901a50c648a02222ed7366aa4"},
 }
 
 func verifyBundled(root *os.Root) error {

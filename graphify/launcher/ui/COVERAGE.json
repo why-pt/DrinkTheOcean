@@ -1,7 +1,7 @@
 {
   "graphify_version": "0.9.132",
   "gd_parser_version": "0.10.0",
-  "project_version": "0.2.0-preview.12",
+  "project_version": "0.2.0-preview.13",
   "gd_files": 3,
   "gd_files_with_parse_errors": [
     {
@@ -27,5 +27,5 @@
     "EXTRACTED": 56,
     "INFERRED": 59
   },
-  "gd_source_hash": "e58a748b0a5efcfdcb173de3228ef615c632c9d5e141c8fb7ce89e0c2c53820d"
+  "gd_source_hash": "64ba7fa29df4f9ba9176137ecee78f1047a51024c9e549ebc77e9797394e3252"
 }

@@ -1,8 +1,8 @@
 extends Control
-const VERSION := "v0.2.0-preview.12"
+const VERSION := "v0.2.0-preview.13"
 const CORE := "DrinkTheOceanLauncherCore.exe"
 const CORE_BYTES := 6607872
-const CORE_DIGEST := "2363840c7627e8cb41ec17824f9ebc7df7217b0d57ccf2925a9f509a80541d66"
+const CORE_DIGEST := "fc3747b58c08c0d6a44235e3f3f82d9c5fc558ddfdf63ab54d5d4718be0e18e2"
 const SAIL = preload("res://assets/port.svg")
 const NAVY := Color("#163d45")
 const INK := Color("#12383e")
@@ -53,7 +53,7 @@ func _ready() -> void:
 	_text(side,edition,"МОРСКОЙ ВОКЗАЛ",14,PALE,true)
 	_text(side,place,"БИЛЕТ НА ОСТРОВ    /    01",12,MUTED)
 	_text(side,title1,"Выпей",59,PAPER,true,true);_text(side,title2,"океан",64,GOLD,true,true)
-	_text(side,story,"Компас ведёт к цели.\nПредметы на 1–5.",18,PAPER)
+	_text(side,story,"Слышишь прибой?\nОстров зазвучал.",18,PAPER)
 	rule.color=Color("#44646a"); _add_to(side,rule,"Rule")
 	_button(side,play,"Играть",true);play.name="Play";play.tooltip_text="Запустить проверенную локальную версию"
 	_button(side,journal,"Запуск с журналом"); journal.name="RunWithLog";journal.tooltip_text="Запустить игру и записать новый журнал в папку logs"

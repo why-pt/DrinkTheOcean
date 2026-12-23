@@ -1,8 +1,8 @@
-# Морской вокзал 1.0: «Выпей океан» v0.2.0-preview.12
+# Морской вокзал 1.0: «Выпей океан» v0.2.0-preview.13
 Это исходники **лаунчера**, не игрового проекта. Сцена и оформление морского вокзала сохранены. Изменены версия и закреплённые SHA-256/размеры игровой пары и её проверяющего модуля; онлайн-канал не включён.
 
 ## Как воспроизвести сборку
-1. Инструменты выпуска: официальный Go 1.25.14 (архив Linux/amd64 SHA-256 a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712), Godot 4.4.1-stable.official 49a5bc7b6, режим Compatibility. Исходная версия лаунчера: архив preview.11 SHA-256 ed981552d95d1d66f98e3992f5feff633af0966214b3b2142fbf0b9806382258.
+1. Инструменты выпуска: официальный Go 1.25.14 (архив Linux/amd64 SHA-256 a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712), Godot 4.4.1-stable.official 49a5bc7b6, режим Compatibility. Исходная версия лаунчера: архив preview.12 SHA-256 3d9d8c8d70864fa7dd68ddc7489b840ba6e66371ba51a0735d133f136991b60c.
 2. Хеши и размеры **обоих** оригинальных файлов игры находятся в `tools/win_launcher/main.go` → `bundledAssets`. Из `tools/win_launcher/`: `go test -count=1 ./...`; затем `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-H windowsgui -s -w" -o DrinkTheOceanLauncherCore.exe .`. Не задавать адреса фида, ключа или учётных данных.
 3. Проверьте собранный PE x86_64, сверив размер и SHA-256 с `launcher3d/project/frontdesk.gd` (`CORE_BYTES`, `CORE_DIGEST`). Для нового релиза закрепите новые значения только после проверки. Графический модуль не должен запускать неизвестное ядро.
 4. Из `launcher3d/project/`: `godot --headless --editor --import`, затем `godot --headless --export-pack "Windows Desktop" /абсолютный/путь/DrinkTheOceanLauncher.pck`. Скопируйте официальный проверенный Godot Windows bootstrap (не EXE со встроенным игровым PCK) как `DrinkTheOceanLauncher.exe`; имя должно совпасть с PCK лаунчера. Для полной версии рядом лежат оригинальные `DrinkTheOcean.exe` и `DrinkTheOcean.pck`. Хеши всех пяти записаны в опубликованном манифесте.

@@ -1,0 +1,99 @@
+ЗВУКИ ОСТРОВА / DRINK THE OCEAN
+
+Лицензии исходных записей, авторы, ссылки и внесённые изменения. Все перечисленные исходники разрешают использование в игре и распространение с исходным кодом.
+
+# Island shore – sound sources
+
+Both recordings are field sound by **Joseph SARDIN**, published by the author through BigSoundBank / La Sonothèque, dedicated to the public domain under [Creative Commons Zero 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The [publisher's license page](https://bigsoundbank.com/licenses.html) and the license/redistribution statement on each sound page are available without an account. No endorsement implied. All cuts/processing below were done for DrinkTheOcean; the author did not make these game loops.
+
+| Game asset | Original, permanent source | Transformation |
+|---|---|---|
+| `gameplay/audio/assets/shore/shorewash.ogg` | [Small waves and beach #1, no. 1446](https://bigsoundbank.com/small-waves-and-beach-1-s1446.html) · [original WAV](https://bigsoundbank.com/UPLOAD/bwf-en/1446.wav) | 50.0–98.8 s; 45 Hz high-pass, 2.4 s equal-power overlap and phase rotation, −2.41 dB gain, 32 kHz stereo Ogg Vorbis, 46.4 s. |
+| `gameplay/audio/assets/shore/dune_breeze.ogg` | [Wind in Tall Grass, no. 908](https://bigsoundbank.com/wind-in-tall-grass-s0908.html) · [original WAV](https://bigsoundbank.com/UPLOAD/bwf-en/0908.wav) | 15.0–50.7 s; 90 Hz high-pass, 2.0 s equal-power overlap and phase rotation, +11.37 dB gain, 32 kHz stereo Ogg Vorbis, 33.7 s. |
+
+Source WAV SHA-256 (originals, not distributed in-game):
+- 1446: `2cd71e663070e2a40a70a6c79a032db3e6c3194d819e0c0728ac9a26ce676db8`
+- 0908: `e45986e15436ea41af289fb929524df889c1f3204e263fd6b1231d4140b11da1`
+
+
+# Shore gulls: audio credits
+
+Each file is an edited excerpt of a real field recording. Public high-quality Freesound previews linked by the sound pages were used (not the login-only original downloads). The license attached to the sound applies to its excerpt; no endorsement is implied. Include these credits and license links in redistributions, including Windows builds.
+
+| File in assets/audio/island/gulls | Recording and recordist | License | Source excerpt |
+|---|---|---|---|
+| gull_a.ogg | [“Seagulls 1.wav” by GoodListener](https://freesound.org/people/GoodListener/sounds/322855/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | 1.17–1.71 s |
+| gull_b.ogg | [“Gulls at beach.wav” by Bansemer](https://freesound.org/people/Bansemer/sounds/159932/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 17.71–19.36 s |
+| gull_c.ogg | [“Gull.wav” by nigelcoop](https://freesound.org/people/nigelcoop/sounds/73497/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 0–3.679 s |
+
+All three were downmixed to mono, trimmed with fade-in/out, lightly band-limited (240 Hz HP / 12 kHz LP), level-matched and converted to mono 32 kHz Ogg Vorbis. Exact sample edits are documented separately in the sound handoff. No new usage restrictions are asserted.
+
+
+# Water action foley — Drink The Ocean
+The following original Freesound recordings are dedicated to the public domain under [Creative Commons CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Freesound hosts the recordings; the individuals below are the recordists. Adaptations identified here were made for the game. Neither the recordists nor Freesound endorse it.
+ 
+| In-game files | Original author and recording | Adaptation |
+|---|---|---|
+| scoop_01.ogg, scoop_02.ogg | qubodup, [Scooping Water with Plastic Watering Can](https://freesound.org/people/qubodup/sounds/210424/) | Two different dips into actual standing water, 42.189–43.320 s and 31.945–33.415 s. Low rumble filtered. |
+| pour_01.ogg | Breviceps, [Water Pouring Out of Bucket](https://freesound.org/people/Breviceps/sounds/508178/) | One isolated uninterrupted stream from the second pour, 2.658–4.290 s. |
+| pour_02.ogg | zembacraftworks, [Pouring Water (Short)](https://freesound.org/people/zembacraftworks/sounds/427392/) | Crossfade of initial flow at 0–0.916 s and original natural deceleration at 2.850–3.795 s; late handling sound excluded. |
+| pipe_flush_01.ogg | Ashe Kirk / OwlStorm, [Tap Water 2](https://freesound.org/people/OwlStorm/sounds/212176/) | Valve transient, activation rush and tail from 0.179–0.541, 0.810–1.640 and 4.700–5.150 s, joined by crossfades. Highs attenuated for enclosed pipe. |
+
+All five effects use excerpts of the authors' licensed, publicly provided HQ audio previews (the streams linked from the source pages, not original WAV downloads). Mono 44.1 kHz Ogg Vorbis, mild high-pass, level matching, fade-in and fade-out. No loops or third-party music.
+
+
+# Drink The Ocean — cash register and shop sounds (audio patch)
+
+All external source recordings used here are explicitly **CC0 1.0 Universal**. Authors' own asset pages link to the [dedication and terms](https://creativecommons.org/publicdomain/zero/1.0/). Public original downloads require no account. No other catalog previews, music, voice recordings or AI-generated audio are used. Files listed below may be included in the repository as well as the playable build. No artist endorsement is implied.
+
+## Sources actually used
+
+- **artisticdude**, [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack), [author's ZIP](https://opengameart.org/sites/default/files/rpg_sound_pack.zip), SHA-256 `f80754a9c04854e30c9da89d0186540ad097309d98b41387b6e83029e2601421`. Files under `RPG Sound Pack/inventory/`: `wood-small.wav`, `metal-ringing.wav`, `cloth.wav`, `coin2.wav`.
+- **rubberduck**, [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2), [author's ZIP](https://opengameart.org/sites/default/files/sfx_100_v2.zip), SHA-256 `0fc61b4494e2e893c0c015ced4877b3f689c7d84a48cb61daecd7ddb52db797b`. Used `sfx100v2_lock_open_01.ogg`.
+- **Kenney Vleugels** (Kenney), [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects), also [RPG Audio](https://kenney.nl/assets/rpg-audio), [author's OpenGameArt ZIP](https://opengameart.org/sites/default/files/RPGsounds_Kenney.zip), SHA-256 `3ae398ad63e293f9c450bda22d5d81c3af69c74df66fc1400f33c012c0bbc231`. Used `OGG/bookClose.ogg`; its `license.txt` also specifies CC0.
+
+## Edits / output
+
+All edits: downmix to mono, pitch by resampling where indicated, high- and low-pass filtering, trim, short free-of-click fades, mix and normalize. Final one-shots are nonlooping PCM16 WAV, 44.1 kHz; no package dependencies or network traffic at runtime.
+
+| Asset | What plays | Specific edits | Duration | Peak | SHA-256 |
+|---|---|---|---:|---:|---|
+|cash_sale.wav|A mechanical release and a single ring|artisticdude wood-small and rubberduck lock_open at 0/31 ms (0.82× and 0.91× speed); artisticdude metal-ringing at 95 ms (0.83×), roll off above 5 kHz|0.654 s|−7 dBFS|1100b55384be81d183e37ee2499084baa87d3990a00905e23c80e739e27d6a6d|
+|cash_collect.wav|A pouch movement with a handful of coins; no bell|artisticdude cloth at 0 ms, coin2 at 23 ms (0.74×), gentle waveform compression and 4.5-kHz rolloff|0.533 s|−8.5 dBFS|0a3240eabd5f3e1aceb624923b81c794958f22eae607dbf4ec8a739ddfbd9d05|
+|shop_purchase.wav|Wooden acknowledgement and two rising rings|Kenney bookClose at 0 ms; two edits of artisticdude metal-ringing at 52/159 ms played at 0.65×/0.82× and filtered to 4.3/4.7 kHz|0.559 s|−8 dBFS|516fb69d4534ae6c4680c8cd45291ab7891fd4505148806ca03a9d8f0c049a11|
+
+## Selection and validation
+
+- Compared the actual decoded recordings (time envelope, spectral energy, ring tails), not filenames. In the RPG pack, basic `coin.wav` and `coin3.wav` have 94%/83% of their energy above 6 kHz. `coin2.wav` has 66%, with a longer, multi-impact envelope. Kept its middle burst and reduced >6 kHz energy to **2.4%** in the collection sound. This leaves an audible distinction from the isolated cash bell.
+- Also assessed StarNinjas's [12 Coin Sound Effects](https://opengameart.org/content/12-coin-sound-effects), CC0, not included. Candidate 7 was exceptionally short and high (0.10 s, spectral peak ~14.36 kHz); candidates 2, 5 and 12 had ≥92% energy above 6 kHz. None was needed in the mix.
+- rubberduck's `metal_01` peaks around 7.1 kHz, whereas artisticdude's `metal-ringing` peaks near 3.5 kHz before transposition. Selected the latter for a less piercing (and separate) sale/upgrade ring. The shop denial uses Kenney's `bookClose`, with principal energy near 262 Hz before transposition, not another high-frequency clang.
+- The three included files and one unshipped rejection prototype were independently decoded and checked for expected durations/channel count, finite values, true silent endpoints and headroom. Numeric checks only; play by ear on actual Windows output in the integrated game before final mix sign-off.
+
+
+Drink The Ocean • Island footsteps and mooring • Credits
+
+sand_01..04.wav: Fantozzi, “Fantozzi's Footsteps (Grass/Sand & Stone)”, recordings submitted/cut by qubodup. CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/ . From Fantozzi-SandL1, SandR2, SandL2, SandR3 respectively.
+Original collection: https://freesound.org/people/Fantozzi/packs/10338/
+Distribution: https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+Download: https://opengameart.org/sites/default/files/Fantozzi-footsteps.7z
+
+wood_01..03.wav: TinyWorlds, “Different steps on wood, stone, leaves, gravel and mud”. From wood01, wood02 and wood03. CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/ .
+Source: https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+Download: https://opengameart.org/sites/default/files/%5Bkdd%5DDifferentSteps_0.zip
+
+grass_01..03.wav: swuing, “footstep-grass.wav”, https://freesound.org/people/swuing/sounds/38874/ . Adapted by congusbongus in “Footsteps on different surfaces”. From grass/{0,7,6}.ogg respectively.
+wade_01..03.wav: “Water Footsteps” by EminYILDIRIM, https://freesound.org/people/EminYILDIRIM/sounds/608663/ , combined with “footstep-concrete.wav” by swuing, https://freesound.org/people/swuing/sounds/38873/ , by congusbongus in “Footsteps on different surfaces”. From water/{1,2,4}.ogg respectively.
+Grass/wading distribution and adapters' recorded license: https://opengameart.org/content/footsteps-on-different-surfaces ; Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/ . The original Freesound pages additionally credit the named originals under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ . Retain all the above credits, source and license links with public redistribution of these WAV files.
+Download: https://opengameart.org/sites/default/files/footsteps_0.zip
+
+moor_01.wav: Kenney, “Impact Sounds”, impactPlank_medium_001.ogg. CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/ . Credit voluntary.
+Source: https://kenney.nl/assets/impact-sounds
+Retrieved from: https://raw.githubusercontent.com/Mcamento8/open-game-sfx-index/34bbe8b525b5ceff3804915ea745532af11f6055/audio/impact-sounds/impactPlank_medium_001.ogg
+
+Adaptations for this game: one-shot selections, mono fold-down, 32 kHz resampling, low-cut and level matching, trimmed silence and short edge fades; extra peak control on sand, low-pass on mooring. No endorsement of this game by the original authors is implied. Files remain available under the above respective licenses.
+
+
+menu_press.wav = click_003.wav; gear_select.wav = select_002.wav. Kenney, Interface Sounds (1.0), CC0 1.0 Universal.
+https://kenney.nl/assets/interface-sounds
+Godot/WAV distribution: https://github.com/Calinou/kenney-interface-sounds
+License: https://creativecommons.org/publicdomain/zero/1.0/

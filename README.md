@@ -1,12 +1,15 @@
 # Выпей океан
 
-**Актуальная версия: v0.2.0-preview.12.**
+**Актуальная версия: v0.2.0-preview.13.**
 
-[Скачать игру для Windows x64 (один EXE)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.12/DrinkTheOcean.exe) — скачайте и запустите, распаковка не нужна.
+[Скачать игру для Windows x64 (один EXE)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.13/DrinkTheOcean.exe) — скачайте и запустите, распаковка не нужна.
 
-[Игра с 3D-лаунчером (ZIP)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.12/EVREI2_Efim_v0.2.0-preview.12_Windows_With_Launcher.zip) — распакуйте в отдельную папку, запустите `DrinkTheOceanLauncher.exe`. [Все файлы релиза](https://github.com/why-pt/DrinkTheOcean/releases/tag/v0.2.0-preview.12).
+[Игра с 3D-лаунчером (ZIP)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.13/EVREI2_Efim_v0.2.0-preview.13_Windows_With_3D_Launcher.zip) — распакуйте в отдельную папку, запустите `DrinkTheOceanLauncher.exe`. [Все файлы релиза](https://github.com/why-pt/DrinkTheOcean/releases/tag/v0.2.0-preview.13).
 
 В .12 вода набирается у любой доступной мокрой кромки, а компас ведёт к подходящему берегу. Если вода отступила, сухое место не даёт воду. Оба игрока должны быть на одинаковой версии. Это предварительный выпуск, графика на физическом GPU и игра через Интернет окончательно не проверены. Для исходного 12K атласа требуется Git LFS.
+
+
+Preview.13: 29 звуков с лицензиями CC0/CC BY, пространственные звуки моря, птиц, шагов, кассы, черпания и налива. Действия напарника слышны в коопе; громкость уменьшается с расстоянием. Настройки звука и авторы доступны в игре. Формат сохранений v22, сетевой протокол 29. Исходники восстановлены из собственной точной сборки; все 755 ресурсов совпадают. Онлайн-канал обновлений лаунчера пока не настроен.
 
 ## Сборка для Windows
 

@@ -1,8 +1,8 @@
 {
   "graphify_version": "0.9.132",
   "gd_parser_version": "0.10.0",
-  "project_version": "0.2.0-preview.12",
-  "gd_files": 286,
+  "project_version": "0.2.0-preview.14",
+  "gd_files": 303,
   "gd_files_with_parse_errors": [
     {
       "file": "economy/buyer_arrival_rules.gd",
@@ -61,6 +61,27 @@
         110,
         112,
         159
+      ]
+    },
+    {
+      "file": "events/nessie/nessie_event.gd",
+      "lines": [
+        255,
+        255
+      ]
+    },
+    {
+      "file": "gameplay/audio/island_audio.gd",
+      "lines": [
+        93,
+        93,
+        93
+      ]
+    },
+    {
+      "file": "gameplay/audio/island_footsteps.gd",
+      "lines": [
+        65
       ]
     },
     {
@@ -254,9 +275,9 @@
     {
       "file": "gameplay/isle_game_settings.gd",
       "lines": [
-        81,
-        82,
-        104
+        85,
+        86,
+        108
       ]
     },
     {
@@ -296,11 +317,11 @@
     {
       "file": "gameplay/isle_settings_panel.gd",
       "lines": [
-        151,
-        193,
-        194,
-        445,
-        480
+        157,
+        203,
+        204,
+        494,
+        529
       ]
     },
     {
@@ -346,19 +367,19 @@
     {
       "file": "gameplay/main.gd",
       "lines": [
-        372,
-        749,
-        752,
-        762,
+        384,
         764,
-        867,
-        868,
-        869,
-        870,
-        979,
-        981,
-        983,
-        985
+        767,
+        777,
+        779,
+        882,
+        883,
+        884,
+        885,
+        994,
+        996,
+        998,
+        1000
       ]
     },
     {
@@ -444,23 +465,15 @@
     {
       "file": "gameplay/trade_island.gd",
       "lines": [
-        303,
-        303,
-        303,
-        303,
-        303,
-        303,
-        470,
-        858,
-        858,
-        859,
-        859,
-        859,
-        860,
-        860,
-        860,
-        973,
-        973
+        304,
+        304,
+        304,
+        304,
+        304,
+        304,
+        471,
+        974,
+        974
       ]
     },
     {
@@ -503,17 +516,17 @@
     {
       "file": "network/session.gd",
       "lines": [
-        233,
-        233,
-        233,
-        731,
-        989,
-        996,
-        1002,
-        1012,
-        1710,
-        2109,
-        2332
+        236,
+        236,
+        236,
+        758,
+        1016,
+        1023,
+        1029,
+        1039,
+        1737,
+        2136,
+        2359
       ]
     },
     {
@@ -525,9 +538,9 @@
     {
       "file": "saves/world_store.gd",
       "lines": [
-        102,
-        249,
-        276
+        103,
+        250,
+        277
       ]
     },
     {
@@ -593,6 +606,12 @@
       "file": "tests/mainland_wayfinding_integration.gd",
       "lines": [
         38
+      ]
+    },
+    {
+      "file": "tests/qa_audio_coop.gd",
+      "lines": [
+        29
       ]
     },
     {
@@ -699,17 +718,17 @@
       ]
     }
   ],
-  "resource_files": 28,
+  "resource_files": 32,
   "native_code_files": 5,
-  "nodes": 2950,
-  "edges": 7566,
-  "module_nodes": 343,
-  "module_edges": 885,
-  "communities": 173,
-  "unresolved_member_call_occurrences": 10090,
+  "nodes": 3099,
+  "edges": 7906,
+  "module_nodes": 368,
+  "module_edges": 930,
+  "communities": 176,
+  "unresolved_member_call_occurrences": 10653,
   "confidence": {
-    "EXTRACTED": 3634,
-    "INFERRED": 3932
+    "EXTRACTED": 3811,
+    "INFERRED": 4095
   },
-  "gd_source_hash": "8674b7de3e89df68d7f69f7eb278784507ad38b7238c7c7a7d1e04fc3ce6d051"
+  "gd_source_hash": "94e90a6792864c7e6aa3db96a8cb8c55e8168a24cd474a899eaead712fcbde39"
 }

@@ -14,6 +14,7 @@ const Postcard = preload("res://economy/isle_photo_postcard.gd")
 const BuildLots = preload("res://economy/isle_build_lots.gd")
 const DayClock = preload("res://gameplay/isle_day_clock.gd")
 const Hand = preload("res://economy/hand_loadout.gd")
+const UfoRaid = preload("res://events/ufo/ufo_raid.gd")
 const CURRENT_VERSION := 22
 const RESIDENT_MAX_STYLE := 9
 const RESIDENT_SHIP_MAX_LEVEL := 10
@@ -347,6 +348,8 @@ func _read(path: String, max_water: int) -> Dictionary:
 		return {}
 	# The independent clock coordinate may be absent from older or early
 	# v21 snapshots. Do not materialize the default in the verified writer.
+	if state.has(UfoRaid.SAVE) and (not trade or not UfoRaid.valid_calendar(state[UfoRaid.SAVE])):
+		return {}
 	if state.has("day_clock_ms") and (not trade or not DayClock.valid_ms(state.day_clock_ms)):
 		return {}
 	if state.version >= 4:
@@ -513,6 +516,10 @@ func save_world(session: Node) -> bool:
 		"tokens": session.tokens, "fullness": session.fullness, "cups": session.cups}
 	if session.trade_mode and session.has_method("day_clock_save_ms"):
 		state.day_clock_ms = int(session.call("day_clock_save_ms"))
+	if session.trade_mode and session.has_method("ufo_save_calendar"):
+		var calendar: Array = session.call("ufo_save_calendar")
+		if not calendar.is_empty():
+			state[UfoRaid.SAVE] = calendar
 	file.store_var(state)
 	file.close()
 	if _read(pending, session.START_WATER) != state:

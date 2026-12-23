@@ -97,3 +97,41 @@ menu_press.wav = click_003.wav; gear_select.wav = select_002.wav. Kenney, Interf
 https://kenney.nl/assets/interface-sounds
 Godot/WAV distribution: https://github.com/Calinou/kenney-interface-sounds
 License: https://creativecommons.org/publicdomain/zero/1.0/
+
+Drink the Ocean: UFO and Loch Ness event audio, Russian
+
+The six lines are synthesized offline using the published generic Russian
+"Dmitri medium" voice for Piper. They are original scripts; no impersonation,
+personal voice sample, recording of a player, or recorded actor is used here.
+UFO crew: quicker delivery, filtering, radio modulation and short echoes.
+Nessie: lower pitched, doubled throat resonance, short echo. Both retain a dry
+speech band for intelligibility. No network TTS or speech engine at runtime.
+
+Voice: Michael Hansen / Rhasspy / OHF-Voice, ru_RU-dmitri-medium.
+https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU/dmitri/medium
+Model card (Russian training data: CC0; base voice: Hi-Fi TTS 92, Cori Samuel):
+https://huggingface.co/rhasspy/piper-voices/blob/main/ru/ru_RU/dmitri/medium/MODEL_CARD
+Training data: https://github.com/OHF-Voice/voice-datasets
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+Base dataset: Hi-Fi Multi-Speaker English TTS Dataset, 2021, Evelina Bakhturina,
+Vitaly Lavrukhin, Boris Ginsburg and Yang Zhang. https://www.openslr.org/109/
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+The model, voice training corpus, recognizer, phonemizer, engines and their
+libraries are not distributed with the game. This is a new vocal performance
+generated from text, not an excerpt from the training recordings.
+
+The four effects were synthesized specifically for Drink the Ocean, entirely
+from oscillators, seeded noise, filtered splashes and procedural droplets:
+ufo_hover.wav (saucer motor), ufo_pump.wav (pump), nessie_emerge.wav (emergence)
+and nessie_splash.wav (spit/water impact). No third-party samples or recordings.
+
+Subtitles / original script:
+ufo_arrival.wav: Блядь, опять эта планета!
+ufo_steal.wav: Качай, блядь, пока не спалили!
+ufo_depart.wav: Всё, сваливаем нахуй!
+nessie_claim.wav: Это моя вода, блядь! Моя!
+nessie_spit.wav: Хрен вам, а не океан!
+nessie_grumble.wav: С ведром припёрлись, охренеть!
+
+All assets are mono 44,100 Hz 16-bit PCM, no clipping. Use positional players.
+Only the hover and pump loop; fade them in/out over at least 0.1 seconds.

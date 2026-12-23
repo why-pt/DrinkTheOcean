@@ -130,6 +130,9 @@ func _ready() -> void :
 		fallback_meshes.append(_box(Vector3(11, 0.4, 7), Vector3(0, -0.2, 0), Color("#e0c591")))
 		fallback_meshes.append(_box(Vector3(1, 0.12, 1), Vector3(0, 0.06, -2), Color("#196276")))
 	add_child(trade_island)
+	var ufo_view := preload("res://events/ufo/ufo_presenter.gd").new()
+	ufo_view.session = session
+	trade_island.add_child(ufo_view)
 	island_audio.gull_position = trade_island.coast_gulls.sound_position
 	trade_island.add_child(postcard_markers)
 	trade_island.add_child(buyer_gift_fx)
@@ -1208,7 +1211,7 @@ func _on_game_window_close() -> void :
 			_exit_warning.custom_action.connect( func(action: StringName) -> void :
 				if action == &"discard":
 					_close_accepted = true
-					get_tree().quit())
+					_finish_game_close())
 			_exit_warning.visibility_changed.connect( func() -> void :
 				if not _exit_warning.visible and not _close_accepted:
 					Input.mouse_mode = _pre_exit_mouse_mode)
@@ -1219,7 +1222,27 @@ func _on_game_window_close() -> void :
 		_exit_warning.get_ok_button().grab_focus()
 		return
 	_close_accepted = true
-	get_tree().quit()
+	_finish_game_close()
+
+func _finish_game_close() -> void:
+	# The save/discard decision belongs to _on_game_window_close. Stop game
+	# updates now so emitters cannot restart; Godot's audio mixer releases
+	# active playbacks on a background cycle rather than synchronously.
+	process_mode = Node.PROCESS_MODE_DISABLED
+	_stop_audio_for_close(self)
+	var tree := get_tree()
+	# Ignore any new inbound work after the final save has been accepted.
+	tree.multiplayer_poll = false
+	await tree.create_timer(.16, true, false, true).timeout
+	if is_inside_tree():
+		tree.quit()
+
+func _stop_audio_for_close(node: Node) -> void:
+	if node is AudioStreamPlayer or node is AudioStreamPlayer2D or node is AudioStreamPlayer3D:
+		node.stop()
+		node.stream = null
+	for child: Node in node.get_children():
+		_stop_audio_for_close(child)
 
 func _notification(what: int) -> void :
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_instance_valid(session):

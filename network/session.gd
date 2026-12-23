@@ -10,6 +10,9 @@ signal scientist_pour_resolved(target_ml: int, poured_ml: int, payout_units: int
 signal lot_result(plot_id: int, ok: bool, message: String)
 signal postcard_notice(message: String)
 
+const UfoRaid = preload("res://events/ufo/ufo_raid.gd")
+var ufo_raid := UfoRaid.new()
+
 const START_WATER := 1000
 const DRINK_AT := Vector2(0, -2)
 const ShoreIntake = preload("res://gameplay/shore_intake_geometry.gd")
@@ -39,7 +42,7 @@ const FerryCycle = preload("res://economy/isle_ferry_cycle.gd")
 const FerryChannel = preload("res://network/ferry_channel.gd")
 const SpicyFood = preload("res://economy/isle_spicy_food.gd")
 const BuildLots = preload("res://economy/isle_build_lots.gd")
-const PROTOCOL := 29
+const PROTOCOL := 30
 const Hand = preload("res://economy/hand_loadout.gd")
 const HandChannel = preload("res://network/hand_channel.gd")
 const ActorContact = preload("res://gameplay/actor_contact.gd")
@@ -315,6 +318,7 @@ func open(host: bool, address: String, port: int, storage: WorldStore = null, re
 		positions[1] = Balance.TradeBase.SPAWNS[0] if trade_mode else Vector2(-1, -1)
 		if trade_mode and _day_clock != null:
 			_day_clock.start_host(saved.get("day_clock_ms"))
+			ufo_raid.restore(saved.get(UfoRaid.SAVE))
 		status.emit("Мир восстановлен." if resume else "Мир создан. Ожидание гостя.")
 		if store and not resume and not _save_session_world():
 			close("Не удалось создать сохранение в этом слоте.")
@@ -345,6 +349,7 @@ func close(message: String) -> void:
 		peer = null
 	if _day_clock != null:
 		_day_clock.close_clock()
+	ufo_raid.restore(null)
 	positions.clear()
 	feet_y.clear()
 	_vertical_speed.clear()
@@ -597,6 +602,8 @@ func _move_trade_actor(id: int, intent: Vector2, delta: float, surface: float) -
 		_vertical_speed[id] = next_v
 
 func _physics_process(delta: float) -> void:
+	if peer and not multiplayer.is_server() and trade_mode:
+		ufo_raid.advance_visual(delta)
 	if connecting:
 		connection_time += delta
 		if connection_time >= 8.0:
@@ -668,9 +675,29 @@ func day_clock_save_ms() -> int:
 func visual_day_ms() -> float:
 	return _day_clock.visual_ms() if _day_clock != null else float(DayClockChannel.Clock.START_MS)
 
+func ufo_save_calendar() -> Array:
+	return ufo_raid.calendar()
+
 func _tick_island(delta: float) -> void:
 	if _day_clock != null:
+		var old_clock := _day_clock.saved_ms()
 		_day_clock.tick_host(delta, positions.size() > 1)
+		var prev_rev := ufo_raid.revision
+		if ufo_raid.active() or old_clock < UfoRaid.START_AT and _day_clock.saved_ms() >= UfoRaid.START_AT:
+			# Preserve at least one current order and the early-game first litre.
+			var reserve := maxi(1000, trade_quote_ml(served_count))
+			var eligible_count := served_count
+			if not ufo_raid.active():
+				var other := get_node_or_null("../NessieEvent")
+				if other != null and other.has_method("is_active") and other.call("is_active"):
+					eligible_count = 0 # consume this night's opportunity without a second event
+			var debit := ufo_raid.advance(old_clock, _day_clock.saved_ms(), delta, event_seed, eligible_count, tank_units, reserve)
+			tank_units -= debit
+			market_pipe_ready_ml = mini(market_pipe_ready_ml, tank_units)
+		else:
+			ufo_raid.advance(old_clock, _day_clock.saved_ms(), delta, event_seed, served_count, tank_units, 1000)
+		if ufo_raid.revision != prev_rev:
+			_send_world()
 	_island_seconds += delta
 	var next_weather := SpicyFood.weather_id(_island_seconds)
 	if next_weather != thirst_weather:
@@ -2344,8 +2371,12 @@ func _send_world(persist := true) -> void:
 		if trade_mode:
 			wire_market[POSTCARD_WIRE_KEY] = postcard_mask()
 			tourism_wire[Hand.WIRE] = [Hand.pack(_hands), _hands[0].revision,_hands[1].revision]
+			if ufo_raid.id > 0:
+				tourism_wire[UfoRaid.WIRE] = ufo_raid.wire()
 			if _day_clock != null:
 				tourism_wire["_day_clock_v1"] = _day_clock.offer()
+			var nessie := get_node_or_null("../NessieEvent")
+			if nessie and nessie.is_active():tourism_wire["_nessie_v1"]=nessie.snapshot()
 			if _resident_market_channel != null:
 				tourism_wire[ResidentMarketChannel.Compact.OFFER] = true
 		apply_world.rpc(water, tokens, fullness, cups, booth_users, pump_built, buckets, cargo, trade_mode, tank_units, tank_level, register_tokens, served_count, trade_quota_ml, register_level, intro_grant_paid, trade_intro_enabled, event_order_id, event_kind, event_remaining_ms, ocean_used_km3, ocean_used_ml, trade_queue_visible, trade_queue_wait_ms, photo_participants_mask, trade_photo_boost_percent, trade_photo_remaining_ms, trade_scientist_target_ml(), [trade_tool_tier(0), trade_tool_tier(1)], wire_market, market_pipe_ready_ml, _market_head_wait, survey_mask, courier_done, courier_remaining_ms, tourism_wire, resort, resort_credits, scoop_masks, scoop_equipped, odd_orders, odd_remaining_ms, odd_attempt, attractions, residents, resident_ship_level, resident_voyage_ms, spicy_stall_level, thirst_weather, plot_lots)
@@ -2382,6 +2413,10 @@ func apply_world(amount: int, wallet: int, levels: Array, equipment: Array, boot
 	# strips it from the stored tourism ranks.
 	if trade and _day_clock != null:
 		_day_clock.accept_offer(tourism_state.get("_day_clock_v1"))
+	if trade:
+		ufo_raid.accept_wire(tourism_state.get(UfoRaid.WIRE))
+	var nessie := get_node_or_null("../NessieEvent")
+	if nessie:nessie.apply_offer(tourism_state.get("_nessie_v1") if trade else null,self)
 	tourism = Tourism.normalize(tourism_state) if trade else Tourism.initial()
 	resort = Infrastructure.normalize(resort_state) if trade else Infrastructure.initial()
 	resort_credits = Infrastructure.normalize_credits(resort_funds) if trade else 0

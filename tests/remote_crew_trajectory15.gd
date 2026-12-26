@@ -7,6 +7,7 @@ func go()->void:
  for seat in 2:
   v.set_crew_slot(seat)
   for key in range(13):
+   if key in [1,2]:continue # side-carry OBB envelope now covered by remote_crew_hang16.gd
    v.set_remote_tool(key if key<10 else 1,0 if key<10 else key-9,0,500)
    for kind in range(7):
     for gait in range(7):

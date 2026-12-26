@@ -116,7 +116,7 @@ static func evaluate(at: Vector2, surface_y: float, kit: int, grounded: bool, fe
 	# Far from any shore: a cheap refusal. No west-entrance or X/Z whitelist.
 	if delta>gap+.002:return _refused(RESULT_DRY if delta<3.0 else RESULT_POSITION)
 	if at.distance_to(Balance.TRADE_TANK)<=Balance.TRADE_INTERACT_RADIUS or at.distance_to(Balance.TRADE_REGISTER)<=Balance.TRADE_INTERACT_RADIUS:return _refused(RESULT_POSITION)
-	if Map.PIER.has_point(at) or not Map.walkable(at,surface_y):return _refused(RESULT_ACCESS)
+	if Map.PIER.has_point(at) or Map.FREIGHT_GANGWAY.has_point(at) or not Map.walkable(at,surface_y):return _refused(RESULT_ACCESS)
 	var terrain:=Map.terrain_height(at,d)
 	if not grounded or absf(feet_height-terrain)>.11:return _refused(RESULT_AIR)
 	var dir:=_outward(at,d)
@@ -152,7 +152,7 @@ static func _clear_line(at: Vector2, feet: float, to: Vector2, water_y: float, o
 		var f:=float(i)/subdivisions
 		var point:=at.lerp(to,f)
 		var ray_y:=lerpf(feet+1.23,water_y+.012,f)
-		if Map._blocked_by_rock(point) or Map.PIER.has_point(point) or Map.ground_y(point)>ray_y-.015:
+		if Map._blocked_by_rock(point) or Map.PIER.has_point(point) or Map.FREIGHT_GANGWAY.has_point(point) or Map.ground_y(point)>ray_y-.015:
 			return false
 		for ob: Dictionary in obstacles:
 			var center:Vector2=ob.get("center",Vector2.INF)

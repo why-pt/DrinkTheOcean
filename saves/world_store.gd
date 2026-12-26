@@ -14,8 +14,11 @@ const Postcard = preload("res://economy/isle_photo_postcard.gd")
 const BuildLots = preload("res://economy/isle_build_lots.gd")
 const DayClock = preload("res://gameplay/isle_day_clock.gd")
 const Hand = preload("res://economy/hand_loadout.gd")
+const Washer = preload("res://gameplay/washer/washer_state.gd")
+const Wardrobe = preload("res://resort_wear/wardrobe.gd")
 const UfoRaid = preload("res://events/ufo/ufo_raid.gd")
-const CURRENT_VERSION := 22
+const Freight=preload("res://voyage/routes.gd")
+const CURRENT_VERSION := 24 # Provisional isolated .18 paired generation
 const RESIDENT_MAX_STYLE := 9
 const RESIDENT_SHIP_MAX_LEVEL := 10
 # Previous trade saves were in half-litres and whole tokens; classic never changes.
@@ -52,7 +55,19 @@ func _init(path_prefix: String) -> void:
 	prefix = path_prefix
 
 func _path(copy: int) -> String:
-	return "%s.v22.%d.save" % [prefix, copy]
+	return "%s.v24.%d.save" % [prefix, copy]
+
+func _v23_path(copy:int)->String:
+	return "%s.v23.%d.save" % [prefix,copy]
+
+func _has_v23()->bool:
+	return FileAccess.file_exists(_v23_path(0)) or FileAccess.file_exists(_v23_path(1))
+
+func _v22_path(copy:int)->String:
+	return "%s.v22.%d.save" % [prefix,copy]
+
+func _has_v22()->bool:
+	return FileAccess.file_exists(_v22_path(0)) or FileAccess.file_exists(_v22_path(1))
 
 func _v21_path(copy:int)->String:
 	return "%s.v21.%d.save" % [prefix,copy]
@@ -67,11 +82,11 @@ func has_current_pair() -> bool:
 	return FileAccess.file_exists(_path(0)) or FileAccess.file_exists(_path(1))
 
 func occupied() -> bool:
-	return has_current_pair() or _has_v21() or FileAccess.file_exists(_legacy_path(0)) or FileAccess.file_exists(_legacy_path(1))
+	return has_current_pair() or _has_v23() or _has_v22() or _has_v21() or FileAccess.file_exists(_legacy_path(0)) or FileAccess.file_exists(_legacy_path(1))
 
 func last_modified() -> int:
 	var latest:=0
-	var paths: Array = [_path(0),_path(1)] if has_current_pair() else ([_v21_path(0),_v21_path(1)] if _has_v21() else [_legacy_path(0),_legacy_path(1)])
+	var paths: Array = [_path(0),_path(1)] if has_current_pair() else ([_v23_path(0),_v23_path(1)] if _has_v23() else ([_v22_path(0),_v22_path(1)] if _has_v22() else ([_v21_path(0),_v21_path(1)] if _has_v21() else [_legacy_path(0),_legacy_path(1)])))
 	for path:String in paths:
 		if FileAccess.file_exists(path): latest=maxi(latest,FileAccess.get_modified_time(path))
 	return latest
@@ -205,7 +220,7 @@ func _valid_attractions(value: Variant, residents: Variant, ship_level: Variant,
 
 func _read(path: String, max_water: int) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
-	if not file or file.get_length() < 8 or file.get_length() > 4096:
+	if not file or file.get_length() < 8 or file.get_length() > 8192:
 		return {}
 	# FileAccess.store_var writes a length prefix. Reject truncated copies
 	# before get_var can report a decode error while listing available worlds.
@@ -216,6 +231,7 @@ func _read(path: String, max_water: int) -> Dictionary:
 	var state = file.get_var(false)
 	if not state is Dictionary or not state.get("version") is int or state.version < 1 or state.version > CURRENT_VERSION:
 		return {}
+	if state.version<24 and file.get_length()>4096:return {}
 	if state.version >= 3 and not state.get("pump_built") is bool:
 		return {}
 	var trade := false
@@ -344,10 +360,18 @@ func _read(path: String, max_water: int) -> Dictionary:
 		# A malformed present state must fall back to the alternate copy.
 		if state.has("ferry_state") and FerryCycle.decode_state(state.ferry_state, state.residents.size(), state.tourism, state.resident_ship_level).is_empty():
 			return {}
+	if state.version >= 24:
+		if not Freight.valid_anchor(state.get("freight_berth_v1")):return {}
+		if not trade and state.freight_berth_v1!=Freight.initial_anchor():return {}
+		if not Freight.valid(state.get("sea_freight_v1")) or (not trade and state.sea_freight_v1!=Freight.initial()):return {}
 	if state.version >= 21 and (not Postcard.valid_mask(state.get("postcard_mask")) or (not trade and state.postcard_mask != 0)):
 		return {}
 	# The independent clock coordinate may be absent from older or early
 	# v21 snapshots. Do not materialize the default in the verified writer.
+	if (state.version >= 23 and trade and not Washer.valid_save(state.get(Washer.SAVE))) or (state.has(Washer.SAVE) and (not trade or not Washer.valid_save(state[Washer.SAVE]))):
+		return {}
+	if (state.version >= 24 and trade and not Wardrobe.valid(state.get(Wardrobe.KEY))) or (state.has(Wardrobe.KEY) and (not trade or not Wardrobe.valid(state.get(Wardrobe.KEY)))):
+		return {}
 	if state.has(UfoRaid.SAVE) and (not trade or not UfoRaid.valid_calendar(state[UfoRaid.SAVE])):
 		return {}
 	if state.has("day_clock_ms") and (not trade or not DayClock.valid_ms(state.day_clock_ms)):
@@ -454,9 +478,9 @@ func load_latest(max_water: int) -> Dictionary:
 	var latest := {}
 	# Slot generations never overwrite one another. Only use the newest
 	# existing generation; don't silently resurrect an older playthrough.
-	var generation:=22 if has_current_pair() else (21 if _has_v21() else 0)
+	var generation:=24 if has_current_pair() else (23 if _has_v23() else (22 if _has_v22() else (21 if _has_v21() else 0)))
 	for i in 2:
-		var file := _path(i) if generation==22 else (_v21_path(i) if generation==21 else _legacy_path(i))
+		var file := _path(i) if generation==24 else (_v23_path(i) if generation==23 else (_v22_path(i) if generation==22 else (_v21_path(i) if generation==21 else _legacy_path(i))))
 		if FileAccess.file_exists(file):
 			var candidate:=_read(file,max_water)
 			var version:=int(candidate.get("version",0))
@@ -471,7 +495,7 @@ func save_world(session: Node) -> bool:
 		ferry_state = FerryCycle.encode_state(session.ferry_cycle, session.residents.size(), session.tourism, session.resident_ship_level)
 	if ferry_state.is_empty():
 		return false
-	var first_migrated := not has_current_pair() and (_has_v21() or FileAccess.file_exists(_legacy_path(0)) or FileAccess.file_exists(_legacy_path(1)))
+	var first_migrated := not has_current_pair() and (_has_v23() or _has_v22() or _has_v21() or FileAccess.file_exists(_legacy_path(0)) or FileAccess.file_exists(_legacy_path(1)))
 	var next := revision + 1
 	var path := _path(next % 2)
 	var pending := path + ".tmp"
@@ -516,10 +540,16 @@ func save_world(session: Node) -> bool:
 		"tokens": session.tokens, "fullness": session.fullness, "cups": session.cups}
 	if session.trade_mode and session.has_method("day_clock_save_ms"):
 		state.day_clock_ms = int(session.call("day_clock_save_ms"))
+	if session.trade_mode and session.has_method("washer_save"):
+		state[Washer.SAVE] = session.call("washer_save")
+	if session.trade_mode and session.has_method("costume_save"):
+		state[Wardrobe.KEY]=session.call("costume_save")
 	if session.trade_mode and session.has_method("ufo_save_calendar"):
 		var calendar: Array = session.call("ufo_save_calendar")
 		if not calendar.is_empty():
 			state[UfoRaid.SAVE] = calendar
+	state["freight_berth_v1"] = session.freight.anchor() if session.trade_mode else Freight.initial_anchor()
+	state["sea_freight_v1"] = session.freight.ledger.duplicate() if session.trade_mode else Freight.initial()
 	file.store_var(state)
 	file.close()
 	if _read(pending, session.START_WATER) != state:

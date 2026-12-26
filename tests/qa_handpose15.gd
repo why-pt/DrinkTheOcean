@@ -45,7 +45,18 @@ func _test()->void:
 			v.set_tool_contents(tier,0,kit,1000)
 			v._action_time=.45*v._action_duration;v._process(.001)
 			if kit==2:ck(absf(v.rotation_degrees.x-angles.x)<12.,"pump points its inlet rather than tipping a can")
-			ck(v.position.z<pos.z-.035 and v._action_kind==-1,"confirmed pour reaches forward")
+			if H.carry_one_handed(tier,kit):
+				# An upright hanging vessel tips around its actual handle; the
+				# base may swing back while the worker's grip advances and rises.
+				# Keep the behavioral oracle on the physical pivot, not the old
+				# high, rigid presentation origin.
+				var handle:Vector3=H.grip_anchors(tier,kit)[1].xf.origin
+				var level:=Basis(Vector3.RIGHT,v._body_pitch())
+				var before_grip:=level*(pos+Basis.from_euler(angles*PI/180.)*handle)
+				var after_grip:Vector3=level*(v.transform*handle)
+				ck(after_grip.z<before_grip.z-.025 and after_grip.y>before_grip.y+.16 and v._action_kind==-1 and v._hands._roots[0].visible,"confirmed light pour raises and advances physical handle with working support")
+			else:
+				ck(v.position.z<pos.z-.035 and v._action_kind==-1,"confirmed pour reaches forward")
 		for c in [false,true]:
 			cp.set_equipped(true);cp.set_station_use(c)
 			for k in 75:cp._update(1./60.)

@@ -27,7 +27,7 @@ func go()->void:
 			avatar._jump=0
 			avatar._landing=0
 			avatar._pose()
-			if v.x>=0:
+			if v.x>=0 and not avatar._carry.hangs_by_handle():
 				# A perfect relative grip is still broken if the item is inside
 				# a bib. Entire carried mesh must clear entire torso in idle,
 				# not just an arbitrarily selected representative point.

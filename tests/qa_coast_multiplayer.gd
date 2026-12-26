@@ -115,7 +115,7 @@ func _run()->void:
 		await mismatch(port)
 		print("COAST MIXED ",a[0]," p",S.PROTOCOL," checks=",checks," failed=",bad)
 		s.close("");quit(0 if bad==0 else 1);return
-	ck(S.PROTOCOL==30,"candidate p30")
+	ck(S.PROTOCOL==32,"candidate p32")
 	if host:
 		s.open(true,"127.0.0.1",port,null,false,true,true)
 		s.set_physics_process(false)

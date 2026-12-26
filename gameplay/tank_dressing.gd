@@ -1,6 +1,110 @@
 extends Node3D
 ## Decorative tank fixture. Gauge uses authoritative fill, never owns water or interaction.
 const Balance = preload("res://economy/balance.gd")
+const FillTrough = preload("res://gameplay/fill_trough.gd")
+const Harbour19 = preload("res://gameplay/harbour19_art.gd")
+const PARTS19 := ["Static","ProtectedDrainThroat","ProtectedFillTrough","FillCapHinge","FillFloat_SAMPLE","FillWitness_SAMPLE"]
+const MODS19 := ["Rank03_AnchorShoes","Rank06_CollarTies","Rank09_ShoulderHandles","Finish09_GiltSleeves","Finish10_SeaGlass"]
+var _tank19: Node3D
+var _grade19: Node3D
+var _water19: MeshInstance3D
+var _grade_face19: StandardMaterial3D
+var _lod19: Array[Dictionary] = []
+var _lod_index19 := 0
+var _lod_tick19 := 0.0
+
+func prepare_station19() -> bool:
+	# Validate the actual artist datums before replacing any existing shell.
+	var sockets := {"SOCKET_Base":Vector3.ZERO,"SOCKET_GlassBottom":Vector3(0,.265,.539),
+		"SOCKET_GlassTop":Vector3(0,1.195,.539),"SOCKET_Mouth":FillTrough.mouth(Vector3.ZERO),
+		"SOCKET_Outlet":Vector3(.23,.199,.64),"SOCKET_Approach":Vector3(.83,0,.36)}
+	_tank19=Harbour19.model("WaterCistern_LOD0.glb",PARTS19+["CapacityDisplay_SAMPLE"],sockets)
+	if not _tank19: return false
+	_grade19=Harbour19.model("TankFittings.gltf",MODS19)
+	if not _grade19:
+		_tank19.free()
+		_tank19=null
+		return false
+	# Keep a single set of sockets, transforms and animated state. LOD only swaps render meshes.
+	for index in 3:
+		var art := _tank19 if index==0 else Harbour19.model("WaterCistern_LOD%d.glb"%index,PARTS19,sockets)
+		if not art: break # Near mesh is always usable when an optional distant asset is missing.
+		var meshes := {}
+		for key in PARTS19:
+			meshes[key]=(art.find_child(key,true,false) as MeshInstance3D).mesh
+		_lod19.append(meshes)
+		if index>0: art.free()
+	return true
+
+func mount_water19(anchor:MeshInstance3D) -> void:
+	# The .18 parent uses a centred unit-height gauge. Authored liquid is bottom-
+	# pivoted and 10% high. Convert to that contract without scaling the float.
+	_water19=_tank19.find_child("FillWitness_SAMPLE",true,false) as MeshInstance3D
+	_water19.owner=null
+	_water19.reparent(anchor,false)
+	_water19.position=Vector3(0,-.465,0)
+	_water19.scale.y=10.
+
+func _process(delta:float) -> void:
+	if not _tank19 or not is_visible_in_tree() or _lod19.size()<2: return
+	_lod_tick19-=delta
+	if _lod_tick19>0.:return
+	_lod_tick19=.3
+	var cam:=get_viewport().get_camera_3d()
+	if not cam:return
+	var dist:=global_position.distance_to(cam.global_position)
+	var next:=_lod_index19
+	if dist<10.: next=0
+	elif dist>13. and dist<30.: next=1
+	elif dist>34.: next=2
+	_set_lod19(mini(next,_lod19.size()-1))
+
+func _set_lod19(index:int) -> void:
+	if index==_lod_index19:return
+	for key in PARTS19:
+		var part := _water19 if key=="FillWitness_SAMPLE" else _tank19.find_child(key,true,false) as MeshInstance3D
+		if part: part.mesh=_lod19[index][key]
+	_lod_index19=index
+
+func _bind_station19() -> void:
+	_tank19.name="CalibratedCistern"
+	add_child(_tank19)
+	_grade19.name="RankFittings"
+	add_child(_grade19)
+	# Static studio photo labels/sample litres are never drawn in gameplay.
+	_tank19.find_child("CapacityDisplay_SAMPLE",true,false).hide()
+	indicator=_tank19.find_child("FillFloat_SAMPLE",true,false) as MeshInstance3D
+	_cap_hinge=_tank19.find_child("FillCapHinge",true,false) as Node3D
+	for i in 3: reinforcement.append(_grade19.find_child(MODS19[i],true,false))
+	for i in [3,4]: prestige_hardware.append(_grade19.find_child(MODS19[i],true,false))
+	var board:=Node3D.new()
+	board.name="AuthoritativeWaterReadout"
+	board.position=Vector3(-.313,.985,.438)
+	board.rotation.y=-.45
+	add_child(board)
+	var ink:=Color("#fff0c8")
+	var base:=_material(Color("#365453"),.65,.12)
+	_box(Vector3(.296,.223,.022),Vector3.ZERO,base,0.,board)
+	Harbour19.face(board,Vector3(0,0,.012),Vector2(.287,.210),load("res://assets/harbour19/LiveStatusEnamel.png"))
+	level_label=_text("",Vector3(0,-.037,.018),ink,.0012,28,0.,board)
+	capacity_label=_text("",Vector3(0,-.066,.018),ink,.00085,25,0.,board)
+	empty_status=_text("",Vector3(0,-.092,.018),ink,.00058,22,0.,board)
+	var grade:=Node3D.new()
+	grade.position=Vector3(.281,.924,.477)
+	grade.rotation.y=.21
+	add_child(grade)
+	_box(Vector3(.192,.116,.018),Vector3.ZERO,base,0.,grade)
+	_grade_face19=Harbour19.face(grade,Vector3(0,0,.010),Vector2(.183,.110),load("res://assets/harbour19/GradePlateArtwork.png"))
+	_grade_face19.uv1_scale=Vector3(.25,1./3.,1.)
+	level_badge=Label3D.new() # Accessible data. The authored enamel draws the same rank.
+	level_badge.visible=false
+	grade.add_child(level_badge)
+	_apply_level()
+	var amt:=maxi(0,last_units)
+	var capacity:=maxi(0,last_capacity)
+	last_units=-1
+	update_fill(amt,capacity)
+
 const AXIS := Vector3(0, 0, 1)
 const GLASS_BOTTOM := 0.265
 const GLASS_HEIGHT := 0.93
@@ -27,6 +131,10 @@ static func site() -> Vector3:
 
 func _ready() -> void:
 	position = site()
+	if _tank19:
+		_bind_station19()
+		return
+	set_process(false)
 	var navy := _material(Color("#25474f"), 0.71)
 	var brass := _material(Color("#e1af65"), 0.38, 0.38)
 	var steel := _material(Color("#768e91"), 0.49, 0.34)
@@ -117,6 +225,11 @@ func _ready() -> void:
 	for j in 4:
 		_box(Vector3(0.014, 0.003, 0.044), Vector3(-0.045 + 0.030 * j, 0.065, 0.091), navy, 0.0, _cap_hinge)
 
+	FillTrough.trough(self,steel,navy)
+	# Small print belongs to the actual lip, and stays within the former
+	# collision envelope. Original upper hatch still serves as a vent.
+	var label_pos:=FillTrough.AXIS*(FillTrough.OUTER+.006)+Vector3.UP*1.087
+	_text("ЗАЛИВ",label_pos,Color("#213b41"),.0010,26,atan2(FillTrough.AXIS.x,FillTrough.AXIS.z))
 	_build_level_hardware(navy, steel, brass, pale)
 	_apply_level()
 	if last_units >= 0:
@@ -158,6 +271,10 @@ func _apply_level() -> void:
 			finish = i + 1
 	for i in prestige_hardware.size():
 		prestige_hardware[i].visible = displayed_level == i + 8
+	if _grade_face19:
+		_grade_face19.uv1_offset = Vector3(float(displayed_level%4)*.25,floorf(float(displayed_level)/4.)/3.,0)
+		level_badge.text = "%02d" % (displayed_level+1)
+		return
 	level_plate.albedo_color = (Color("#9a652e") if displayed_level == 8
 		else (Color("#28667d") if displayed_level == 9 else LEVEL_PAINTS[finish]))
 	level_badge.text = "%02d" % (displayed_level + 1)
@@ -189,17 +306,19 @@ func _build_level_hardware(navy: Material, steel: Material, brass: Material, pal
 		_box(Vector3(0.048,0.134,0.064), Vector3(side*0.465,0.209,0.398), navy, -side*0.10, early).rotation.z = -side*0.24
 		_round(Vector3(side*0.476,0.158,0.496),0.012,0.010,brass,AXIS,early)
 		# Level 6+: upright collar straps outside the scale, clamped to existing rings.
+		var relocate:=deg_to_rad(64.) if side>0. else 0.
 		var at := Vector3(side*0.466,0.695,0.182)
-		_box(Vector3(0.047,0.725,0.040), at, steel, side*0.82, mid)
+		_box(Vector3(0.047,0.725,0.040), at.rotated(Vector3.UP,relocate), steel, side*0.82+relocate, mid)
 		for y in [0.382,0.997]:
-			_box(Vector3(0.070,0.047,0.044), Vector3(at.x,y,at.z+0.006), navy, side*0.82, mid)
-			_round(Vector3(at.x,y,at.z+0.034),0.010,0.008,brass,AXIS,mid)
+			_box(Vector3(0.070,0.047,0.044), Vector3(at.x,y,at.z+0.006).rotated(Vector3.UP,relocate), navy, side*0.82+relocate, mid)
+			_round(Vector3(at.x,y,at.z+0.034).rotated(Vector3.UP,relocate),0.010,0.008,brass,AXIS,mid).rotation.y+=relocate
 		# Level 9+: removable shoulder handles and a visibly braced upper strap.
-		var rail := _box(Vector3(0.037,0.30,0.042), Vector3(side*0.421,1.125,0.272), steel, side*0.49, late)
+		# Right shoulder reinforcement now sits just outside the recessed sector.
+		var rail := _box(Vector3(0.037,0.30,0.042), Vector3(side*0.421,1.125,0.272).rotated(Vector3.UP,relocate), steel, side*0.49+relocate, late)
 		rail.rotation.z = side*0.67
 		for center in [Vector3(side*0.330,1.226,0.291), Vector3(side*0.510,1.016,0.291)]:
-			_box(Vector3(0.047,0.050,0.048),center,navy,side*0.3,late)
-			_round(center+Vector3(0,0,0.027),0.011,0.008,brass,AXIS,late)
+			_box(Vector3(0.047,0.050,0.048),center.rotated(Vector3.UP,relocate),navy,side*0.3+relocate,late)
+			_round((center+Vector3(0,0,0.027)).rotated(Vector3.UP,relocate),0.011,0.008,brass,AXIS,late).rotation.y+=relocate
 
 
 	# At Lv9 and Lv10 different hardware is shown, not stacked.
@@ -211,14 +330,15 @@ func _build_level_hardware(navy: Material, steel: Material, brass: Material, pal
 		add_child(finish)
 		prestige_hardware.append(finish)
 		for side in [-1.0, 1.0]:
-			var center := Vector3(side*0.422,1.128,0.294)
+			var relocate:=deg_to_rad(64.) if side>0. else 0.
+			var center := Vector3(side*0.422,1.128,0.294).rotated(Vector3.UP,relocate)
 			if tier == 0:
-				var sleeve := _box(Vector3(0.055,0.174,0.049), center, gold, side*0.5, finish)
+				var sleeve := _box(Vector3(0.055,0.174,0.049), center, gold, side*0.5+relocate, finish)
 				sleeve.rotation.z = side*0.67
 			else:
-				var seat := _box(Vector3(0.091,0.091,0.057),center,frost,side*0.5,finish)
+				var seat := _box(Vector3(0.091,0.091,0.057),center,frost,side*0.5+relocate,finish)
 				seat.rotation.z = PI*0.25
-				var facet := _box(Vector3(0.065,0.065,0.061), center+Vector3(0,0,0.021), diamond, side*0.5, finish)
+				var facet := _box(Vector3(0.065,0.065,0.061), center+Vector3(0,0,0.021).rotated(Vector3.UP,relocate), diamond, side*0.5+relocate, finish)
 				facet.rotation.z = PI*0.25
 
 

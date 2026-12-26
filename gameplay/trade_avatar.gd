@@ -3,7 +3,16 @@ extends Node3D
 const EFIM := preload("res://gameplay/crew/Efim.glb")
 const Gear = preload("res://gameplay/remote_crew_gear.gd")
 const Actions = preload("res://gameplay/remote_crew_actions.gd")
+const TankDressing=preload("res://gameplay/tank_dressing.gd")
+const FillTrough=preload("res://gameplay/fill_trough.gd")
+const Vessel=preload("res://gameplay/trade_vessel.gd")
+var _pour_stream:MeshInstance3D
 const VLAD := preload("res://gameplay/crew/Vlad.glb")
+const CrewArt19 = preload("res://gameplay/crew19/actor19.gd")
+var art19:Node3D
+func set_helm_targets(points:PackedVector3Array)->void:
+	if is_instance_valid(art19):art19.helm=points
+
 const STEP := 0.53
 const SEGMENT := 0.35
 var _model: Node3D
@@ -66,6 +75,7 @@ func set_crew_slot(seat: int) -> void:
 	for bones in [_thighs,_shins,_feet,_arms,_forearms]:
 		bones.clear()
 	_model = (EFIM if seat == 0 else VLAD).instantiate() as Node3D
+	_costume=-1
 	_model.name = "Efim" if seat == 0 else "Vlad"
 	add_child(_model)
 	_hips = _model.find_child("Hips",true,false) as Node3D
@@ -83,7 +93,20 @@ func set_crew_slot(seat: int) -> void:
 		lower.visible=false
 		add_child(lower)
 		_replacement.append(lower)
+	# The original pose graph now acts only as the conservative collision and
+	# physical receiver solver. Its artwork and cast shadows are never drawn.
+	_model.visible=false
+	for n in _replacement+[ _empty_right ]:n.layers=0;n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if is_instance_valid(art19):art19.free()
+	art19=CrewArt19.new();art19.name="RemoteSkinnedCrew";add_child(art19);art19.setup(seat)
 	_pose()
+
+var _costume := -1
+func set_costume(id:int)->void:
+	if id!=_costume and is_instance_valid(_head) and is_instance_valid(_torso):
+		_costume=id
+		preload("res://resort_wear/wardrobe_art.gd").dress(_head,_torso,id,_slot)
+		if is_instance_valid(art19):art19.dress(id)
 
 func set_remote_tool(tier: int, kit: int, amount: int, capacity: int, compass := false) -> void:
 	if not is_instance_valid(_carry):
@@ -102,11 +125,19 @@ func show_confirmed_action(kind: int, at: Vector2) -> void:
 	_action_age = 0.0
 	_action_count += 1
 	_action_target = at
+	if kind==Actions.POUR and _carry.hangs_by_handle():
+		var socket:=FillTrough.mouth(TankDressing.site())
+		_action_target=Vector2(socket.x,socket.z)
+
+func _action_span()->float:
+	if _action==Actions.SCOOP:return .66
+	if _action==Actions.POUR and is_instance_valid(_carry) and _carry.hangs_by_handle():return FillTrough.POUR_DURATION
+	return .78
 
 func _gesture() -> float:
 	if _action == Actions.NONE:
 		return 0.0
-	var t := _action_age / (0.66 if _action == Actions.SCOOP else .78)
+	var t := _action_age/_action_span()
 	var fade := smoothstep(0.0,.22,t) * (1.0-smoothstep(.55,1.0,t))
 	return fade
 
@@ -132,6 +163,7 @@ func _land() -> void:
 func follow(target: Vector3, delta: float, airborne: bool = false, floor_at: Callable = Callable()) -> void:
 	if not _model or delta <= 0.0:
 		return
+	if is_instance_valid(art19):art19.tick(delta)
 	_ground = floor_at
 	var target_xz := Vector2(target.x,target.z)
 	var support := target.y - float(_ground.call(target_xz)) if _ground.is_valid() else 0.0
@@ -164,7 +196,7 @@ func follow(target: Vector3, delta: float, airborne: bool = false, floor_at: Cal
 	_last_airborne=airborne
 	_landing = maxf(0.0,_landing-delta/.24)
 	_action_age += delta
-	if _action_age >= (.66 if _action == Actions.SCOOP else .78):
+	if _action_age>=_action_span():
 		_action = Actions.NONE
 	var speed := travel.length()/delta
 	if speed > 0.1:
@@ -215,9 +247,16 @@ static func _loft(st:SurfaceTool,rings:Array)->void:
 	st.index()
 
 func _pose() -> void:
+	if is_instance_valid(_pour_stream):_pour_stream.hide()
 	var turn := TAU*_phase
 	var drop := (0.068-0.012*cos(turn*2))*_weight + .067 * _landing * _landing
 	_torso.rotation = Vector3(0.028*_weight+.081*_speed_weight+.078*_landing,-0.063*sin(turn)*_weight,-0.027*sin(turn)*_weight)
+	if _action==Actions.POUR and is_instance_valid(_carry) and _carry.hangs_by_handle():
+		var radial:=global_position-TankDressing.site();radial.y=0.
+		var t:=clampf(_action_age/FillTrough.POUR_DURATION,0.,1.)
+		var lean:float=(.36 if _carry._key==1 else .29)*(1.-smoothstep(.70,.89,radial.length()))*smoothstep(.01,.17,minf(t,1.-t))
+		if _carry._key==2:lean*=1.-.95*smoothstep(.28,.43,minf(t,1.-t))
+		_torso.rotation.x+=lean*smoothstep(.86,.95,radial.normalized().dot(FillTrough.AXIS))
 	_head.rotation = Vector3(-0.02*_weight,0.038*sin(turn)*_weight,0.015*sin(turn)*_weight)
 	var legs: Array[Vector4] = []
 	for i in 2:
@@ -251,7 +290,9 @@ func _pose() -> void:
 		_forearms[i].rotation=Vector3(0.08+0.13*(0.5-0.5*cos(TAU*cycle))*_weight+0.21*_jump,0,0)
 
 	if is_instance_valid(_carry):
+		if _carry.has_method("set_art_offset"):_carry.set_art_offset(Transform3D.IDENTITY)
 		_hold_tool()
+	if is_instance_valid(art19):art19.present(self)
 
 static func _hand_point(i: int) -> Vector3:
 	return Vector3(-.004 if i==1 else .004,-.196,0)
@@ -293,6 +334,9 @@ func _update_forearm(i:int)->void:
 
 func _hold_tool() -> void:
 	var amount := _gesture()
+	if _carry.hangs_by_handle():
+		_hold_hanging_tool(amount)
+		return
 	var pitch := (-.60 if _action==Actions.SCOOP else (-1.18 if _action==Actions.POUR else -.07))*amount
 	# Wide field tank needs a shallower tipping arc than the one-handed bail.
 	if _carry._key==3 and _action==Actions.POUR:pitch=-.83*amount
@@ -336,6 +380,233 @@ func _hold_tool() -> void:
 		_reach_arm(0,_carry.to_global(_carry.support()))
 	_empty_right.visible=_carry.is_compass()
 	if _empty_right.visible: _swing_empty_right(amount if station else 0.)
+
+# A metal handle bears the load. At rest the elbow points down and the tool
+# hangs beside the right thigh; the other hand follows ordinary gait. On an
+# actual water gesture the tool arcs outwards, then forward, with the spare
+# hand approaching its lip only after the load reaches a two-hand work pose.
+func _hold_hanging_tool(amount:float)->void:
+	var work:=amount if _action in [Actions.SCOOP,Actions.POUR] else 0.
+	var pour_t:=clampf(_action_age/FillTrough.POUR_DURATION,0.,1.) if _action==Actions.POUR else 0.
+	# Use normalized time directly, rather than re-easing the already eased
+	# gesture amplitude. Otherwise passing the corner collapses to a few frames.
+	var progress:=minf(pour_t,1.-pour_t)
+	var raise_stage:=smoothstep(0.,.19,progress)
+	var bring_in:=smoothstep(.19,.38,progress)
+	var tip:=smoothstep(.24,.46,progress)
+	var support_blend:=smoothstep(.19,.38,progress)
+	var scoop:=work if _action==Actions.SCOOP else 0.
+	var site:=TankDressing.site()
+	var mouth:=FillTrough.mouth(site)
+	var approach:=global_position-site
+	approach.y=0.
+	var distance:=approach.length()
+	var aim:=mouth-global_position;aim.y=0.
+	var direction:=global_basis*(-Vector3.BACK)
+	direction.y=0.
+	# Smoothly fade the extra presentation as the actor walks or turns
+	# away while a transfer was already accepted. Stream still requires
+	# the actual outlet to fit the physical opening on every frame.
+	# Reach at the physical approach only; a nearby player elsewhere must
+	# not rotate the entire vessel through the closed part of the tank.
+	var side_limit:=lerpf(.989,.963,smoothstep(.70,.82,distance))
+	var receiver_weight:=smoothstep(side_limit-.006,side_limit,approach.normalized().dot(FillTrough.AXIS))
+	receiver_weight*=smoothstep(.67,.685,distance)*(1.-smoothstep(.93,.96,distance))
+	receiver_weight*=smoothstep(.50,.84,aim.normalized().dot(direction.normalized()))
+	if _action!=Actions.POUR:receiver_weight=0.
+	var aimed:=receiver_weight>.999
+	var side_gesture:=0.
+	if _action==Actions.POUR and not aimed and distance<1.08:
+		# Same accepted game transaction, but this location cannot be
+		# represented as a pour through solid metal. Brief handle-lift
+		# beside the player; no false stream or displaced character.
+		side_gesture=work
+		receiver_weight=0.
+		raise_stage=0.;bring_in=0.;tip=0.;support_blend=0.
+
+	# Working hinge only when approaching the real receiving socket.
+	_carry.side_handle_pose(maxf(scoop,.35*side_gesture),tip,support_blend,pour_t,receiver_weight)
+	for i in 2:
+		_forearms[i].visible=false
+		_replacement[i].visible=true
+	_empty_right.hide()
+	var shoulder:=to_local(_arms[1].global_position)
+	var phase:=TAU*_phase
+	var swing:=sin(phase)*.046*_weight
+	var idle_wrist:=shoulder+Vector3(.108,-.381+.055*_speed_weight+.045*_jump,-.018+swing-.038*_speed_weight)
+	var idle_basis:=Basis.from_euler(Vector3(.04*sin(phase)*_weight,-PI*.5,.047*cos(phase)*_weight))
+	var idle_center:Vector3=idle_wrist-idle_basis*_carry.hanging_wrist()
+	# One hand dips the load, but a pour is supported: first lift and rotate
+	# it by the right hip, then pass the right-front corner of the shirt,
+	# then draw in and tilt. Contact isn't traded for reach at any point.
+	var pitch:float=-.54*scoop-1.10*tip
+	var yaw:=lerpf(-PI*.5,0.,raise_stage)
+	var carry_roll:=.047*cos(phase)*_weight*(1.-raise_stage)
+	var torso_frame:=global_basis.inverse()*_torso.global_basis
+	var frame:=Basis.IDENTITY.slerp(torso_frame,raise_stage)
+	var side_axis:=frame.x
+	var front_axis:=-frame.z
+	_carry.basis=frame*Basis.from_euler(Vector3(pitch+.04*sin(phase)*_weight*(1.-raise_stage),yaw,carry_roll))
+	var center:Vector3
+	var idle:=frame.inverse()*idle_center
+	var wrist_center:Vector3=frame.inverse()*(shoulder-_carry.basis*_carry.grip())
+	if raise_stage<.99999:
+		var side_x:=_hang_plane(side_axis,true)
+		var front_z:float=-_hang_plane(front_axis,false)
+		var staging_y:=lerpf(wrist_center.y,1.18,receiver_weight)
+		var forward_stage:=lerpf(raise_stage,smoothstep(.08 if _carry._key==1 else .12,1.,raise_stage),receiver_weight)
+		var desired:=Vector3(lerpf(idle.x,side_x,raise_stage),lerpf(idle.y,staging_y,raise_stage),lerpf(idle.z,front_z,forward_stage))
+		desired+=Vector3(.015*scoop,-.025*scoop,-.115*scoop)+Vector3(.025,.038,.045)*side_gesture
+		center=_hang_clear_pose(frame*desired,side_axis,0.,true)
+	else:
+		# At the switching point the whole upright vessel is already outside
+		# BOTH body planes. The subsequent path clears the whole front plane.
+		var side_x:=_hang_plane(side_axis,true)
+		var front_z:float=-_hang_plane(front_axis,false)
+		var staging_y:=lerpf(wrist_center.y,1.18,receiver_weight)
+		var support_y:=lerpf(1.055-.045*_landing,1.29,receiver_weight)
+		var desired:=Vector3(lerpf(side_x,0.,bring_in),lerpf(staging_y,support_y,bring_in),minf(front_z,lerpf(front_z,-.36,bring_in)))
+		var approach_weight:=receiver_weight*smoothstep(.28,.46,progress)
+		if approach_weight>.00001:
+			var bucket_mode:bool=_carry._key==1
+			var outlet:Vector3=Vessel.POUR_BUCKET_LIP if bucket_mode else Vessel.POUR_CAN_LIP
+			var angle:=deg_to_rad(lerpf(105.,75. if bucket_mode else 85.,smoothstep(.69,.905,distance)))
+			var heading:=Basis(Vector3.UP,deg_to_rad(0. if bucket_mode else lerpf(-90.,-60.,smoothstep(.69,.905,distance))))*Vector3.FORWARD
+			var axis:=Vector3.UP*cos(angle)+heading*sin(angle)
+			var working:Basis
+			if bucket_mode:
+				var z:Vector3=-heading*cos(angle)+Vector3.UP*sin(angle)
+				working=Basis(axis.cross(z),axis,z)
+			else:
+				var x:Vector3=heading*cos(angle)-Vector3.UP*sin(angle)
+				working=Basis(x,axis,x.cross(axis))
+			_carry.basis=_carry.basis.slerp(working,approach_weight)
+			var lateral:=0. if bucket_mode else .045*(1.-smoothstep(.69,.905,distance))
+			var target:=to_local(mouth+FillTrough.SIDE*lateral+Vector3.UP*.045)-_carry.basis*outlet
+			desired=desired.lerp(frame.inverse()*target,approach_weight)
+		center=_hang_clear_pose(frame*desired,front_axis,support_blend,false)
+	if _action==Actions.POUR and distance<1.6:
+		center=_retreat_from_trough(center,site,side_axis if raise_stage<.99999 else front_axis,support_blend,raise_stage<.99999)
+	_carry.position=center
+	_reach_arm(1,_carry.to_global(_carry.grip()))
+	_carry.position=to_local(_hand_world(1))-_carry.basis*_carry.grip()
+	# The free left hand is still attached to its own arm. It swings with the
+	# player, then follows a continuous reach to the real bottom rim for E-pour.
+	var fore:=_forearms[0]
+	if _action>=Actions.COUNTER:
+		_arms[0].rotation.x+=.66*amount
+		fore.rotation.x+=.51*amount
+	var sculpt_wrist:Vector3=_carry._left_wrist
+	var wrist:=_hand_world(0)
+	var basis_free:=fore.global_basis*Basis(Quaternion(-sculpt_wrist.normalized(),Vector3.DOWN))
+	var basis_support:Basis=_carry.global_basis*_carry._left_rest.basis
+	var palm_basis:=basis_free.slerp(basis_support,support_blend)
+	if support_blend>0.:
+		_reach_arm(0,wrist.lerp(_carry.to_global(_carry.support()),support_blend))
+		wrist=_hand_world(0)
+	else:_update_forearm(0)
+	_carry._palms[0].global_transform=Transform3D(palm_basis,wrist-palm_basis*sculpt_wrist)
+
+	_show_trough_stream(site,pour_t,aimed)
+
+func _retreat_from_trough(center:Vector3,site:Vector3,front_axis:Vector3,support:float,side:bool)->Vector3:
+	# Conservative sample of the actual rigid prop envelope, including the
+	# separately animated bail or cap. Push back away from the receiver,
+	# then refit to the existing arm spheres; never lengthen limbs.
+	var away:=global_position-site;away.y=0.
+	away=away.normalized()
+	for retry in 2:
+		var retreat:=0.
+		for mesh in [_carry._body,_carry._hinge]:
+			if not mesh.visible or not mesh.mesh:continue
+			var b:AABB=mesh.get_aabb()
+			for x in [b.position.x,b.get_center().x,b.end.x]:
+				for y in [b.position.y,b.get_center().y,b.end.y]:
+					for z in [b.position.z,b.get_center().z,b.end.z]:
+						var p:Vector3=to_global(center+_carry.basis*(mesh.transform*Vector3(x,y,z)))-site
+						if FillTrough.outside_shell(p):continue
+						var f:=Vector2(p.x,p.z)
+						var r:=FillTrough.shell_radius(p.y)+.015
+						var d:=f.dot(Vector2(away.x,away.z))
+						retreat=maxf(retreat,sqrt(maxf(0.,d*d+r*r-f.length_squared()))-d)
+		if retreat<.001:break
+		center=_hang_clear_pose(center+global_basis.inverse()*away*retreat,front_axis,support,side)
+	return center
+
+func _show_trough_stream(site:Vector3,t:float,aimed:bool)->void:
+	if is_instance_valid(_pour_stream):_pour_stream.hide()
+	if not aimed or t<.43 or t>.57:return
+	var outlet:Vector3=Vessel.POUR_BUCKET_LIP if _carry._key==1 else Vessel.POUR_CAN_LIP
+	if _carry.has_method("art_socket"):outlet=_carry.art_socket("outlet",outlet)
+	var source:Vector3=_carry.to_global(outlet)
+	var p:=source-site
+	var rim_fall:=p.y-FillTrough.LIP_Y
+	if not FillTrough.opening(p,.015) or rim_fall<.016 or rim_fall>.16:return
+	var fall:=p.y-FillTrough.floor_height(p)-.002
+	if not is_instance_valid(_pour_stream):
+		_pour_stream=MeshInstance3D.new();_pour_stream.name="ConfirmedReceiverStream"
+		var cylinder:=CylinderMesh.new()
+		cylinder.radial_segments=7;cylinder.height=1.;cylinder.top_radius=.007;cylinder.bottom_radius=.005
+		var material:=StandardMaterial3D.new()
+		material.albedo_color=Color(.31,.77,.84);material.roughness=.21
+		_pour_stream.mesh=cylinder;_pour_stream.material_override=material
+		add_child(_pour_stream)
+	var flow:=smoothstep(.43,.46,t)*(1.-smoothstep(.54,.57,t))
+	_pour_stream.global_transform=Transform3D(Basis.from_scale(Vector3(flow,fall,flow)),source-Vector3.UP*fall*.5)
+	_pour_stream.show()
+
+func _hang_support_bound(part:MeshInstance3D,axis:Vector3)->float:
+	var box:AABB=part.get_aabb()
+	var xf:=global_transform.affine_inverse()*part.global_transform
+	var local_axis:=xf.basis.transposed()*axis
+	return axis.dot(xf*box.get_center())+local_axis.abs().dot(box.size*.5)
+
+func _hang_plane(axis:Vector3,side:bool)->float:
+	var body_edge:float=maxf(_hang_support_bound(_torso,axis),_hang_support_bound(_hips,axis))
+	if side:
+		for leg in _thighs:body_edge=maxf(body_edge,_hang_support_bound(leg,axis))
+		for leg in _shins:body_edge=maxf(body_edge,_hang_support_bound(leg,axis))
+	var box:AABB=_carry._body.get_aabb()
+	var local_axis:Vector3=_carry.basis.inverse()*axis
+	var projected_min:float=local_axis.dot(box.get_center())-local_axis.abs().dot(box.size*.5)
+	return body_edge-projected_min+.012
+
+func _hang_clear_pose(desired:Vector3,axis:Vector3,support_blend:float,side:bool)->Vector3:
+	# Exact disc projection on the existing reach spheres and separating plane.
+	# The spare arm's effective reach closes gradually as it approaches support.
+	var plane:=_hang_plane(axis,side)
+	var centers:Array[Vector3]=[]
+	var limits:Array[float]=[]
+	for i in 2:
+		var hand:Vector3=_carry.support() if i==0 else _carry.grip()
+		centers.append(to_local(_arms[i].global_position)-_carry.basis*hand)
+		limits.append(_forearms[i].position.length()+_hand_point(i).length()-.010+(1.-support_blend)*1.3 if i==0 else _forearms[i].position.length()+_hand_point(i).length()-.010)
+	for k in 6:
+		for i in 2:desired=centers[i]+(desired-centers[i]).limit_length(limits[i])
+	if axis.dot(desired)>=plane:return desired
+	var point:=desired+axis*(plane-axis.dot(desired))
+	var discs:Array=[]
+	for i in 2:
+		var h:=axis.dot(centers[i])-plane
+		if absf(h)>=limits[i]:return desired
+		discs.append([centers[i]-axis*h,sqrt(limits[i]*limits[i]-h*h)])
+	var a:Vector3=discs[0][0];var b:Vector3=discs[1][0]
+	var ra:float=discs[0][1];var rb:float=discs[1][1]
+	var delta:=b-a;var distance:=delta.length()
+	if distance>ra+rb:return desired
+	if point.distance_to(a)<=ra and point.distance_to(b)<=rb:return point
+	var fa:=a+(point-a).limit_length(ra)
+	var fb:=b+(point-b).limit_length(rb)
+	if fa.distance_to(b)<=rb:return fa
+	if fb.distance_to(a)<=ra:return fb
+	if distance>.00001:
+		var line:=delta/distance
+		var along:float=(ra*ra-rb*rb+distance*distance)/(2.*distance)
+		var cross:=line.cross(axis)*sqrt(maxf(0.,ra*ra-along*along))
+		var middle:=a+line*along
+		var first:=middle+cross;var second:=middle-cross
+		return first if first.distance_squared_to(point)<second.distance_squared_to(point) else second
+	return point
 
 # The tipped rim swings towards the chest when the high handle is used as
 # pivot. Hold the full authored prop outside the actual clothed torso plane;

@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://b07iosqnw4qu5"
+path="res://.godot/imported/WaterCistern_LOD2_Surface microrelief.png-75e80466b48d97dd51a8a0daf8850148.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "ef9310571ea124db19eeca3dab1f176a"
+}
+
+[deps]
+
+source_file="res://assets/harbour19/WaterCistern_LOD2_Surface microrelief.png"
+dest_files=["res://.godot/imported/WaterCistern_LOD2_Surface microrelief.png-75e80466b48d97dd51a8a0daf8850148.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

@@ -37,6 +37,9 @@ func _ready()->void:
 	_palm.set_compass_grip()
 	set_equipped(_equipped)
 
+func set_costume(id:int)->void:
+	if is_instance_valid(_palm) and _palm.is_node_ready(): _palm.set_costume(id)
+
 func set_crew_slot(seat:int)->void:
 	_seat=clampi(seat,0,1)
 	if _palm.is_node_ready():_palm.set_crew_slot(_seat)

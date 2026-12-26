@@ -67,8 +67,12 @@ def config(shape):
             thumb=[V(40,-18,31),V(46,-12,16),V(45,-8,2),V(41,-6,-5),V(36,-4,-11)]
         tw=V(.33,.86,.20);half=[23,23.5,23,26,32,37]
     else:
-        ry,rz={'Bail':(6,6),'Tube':(11,11),'Bar':(12,26)}[shape]
+        ry,rz={'Bail':(6,6),'Tube':(11,11),'Bar':(12,26),'CarryBar':(12,26)}[shape]
         w=V(1,0,0);c=V(73,-25,98+rz); wrist=V(41,-6,65+rz);web=V(8,9,38+rz);d=V(.03,.93,.35)
+        # Rectangular can: keep the original finger web and contact pads,
+        # but bring the proximal carpus above and behind the carry rail.
+        # This is a new closed palm, not rotation through the hard corners.
+        if shape=='CarryBar':c=V(66,39,116);wrist=V(41,16,90)
         for j,(x,h) in enumerate(zip([-25,-7.5,10,26],[1,1.05,.96,.80])):
             # Curl progressively, from laid-over MCP to foreface PIP to pad.
             # The last phalanx ends beneath rather than inside the metal.
@@ -245,7 +249,7 @@ def output(mesh,shape):
     # Contact pressure: the skin deforms around, never through, solid metal.
     # These are monotone maps (soft, not vertex clipping): the palm remains
     # watertight and the phalanges retain volume even at rail corners.
-    if shape=='Bar':
+    if shape in ('Bar','CarryBar'):
         u=np.maximum(np.abs(v[:,1])/12,np.abs(v[:,2])/26)
         q=1.006+np.logaddexp(0,(u-1.006)*18)/18
         v[:,1:]*=(q/np.maximum(u,1.e-9))[:,None]
@@ -286,7 +290,7 @@ def save(path,g,mirror):
     path.write_bytes(struct.pack('<4sII',b'glTF',2,28+len(js)+len(data))+struct.pack('<I4s',len(js),b'JSON')+js+struct.pack('<I4s',len(data),b'BIN\0')+data)
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--out',type=Path,default=Path(__file__).resolve().parents[1]/'gameplay/crew/grips');args=ap.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-    for kind in ('Cup','Bail','Tube','Bar','Brace','Edge'):
+    for kind in ('Cup','Bail','Tube','Bar','Brace','Edge','CarryBar'):
         g=output(Hand().build(kind),kind)
-        for s in (('L',) if kind=='Edge' else ('R','L')):save(args.out/(kind+s+'.glb'),g,s=='L')
+        for s in (('L',) if kind=='Edge' else (('R',) if kind=='CarryBar' else ('R','L'))):save(args.out/(kind+s+'.glb'),g,s=='L')
         print(kind,len(g[0]),'vertices;',len(g[2]),'triangles, 1 skin surface, 1 welded component.')

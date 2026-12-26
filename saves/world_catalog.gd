@@ -4,7 +4,9 @@ extends RefCounted
 const Store = preload("res://saves/world_store.gd")
 const NAME_LIMIT := 36
 const PREFIX := "world_"
-const SUFFIXES := [".v22.0.save",".v22.1.save",".v22.0.save.tmp",".v22.1.save.tmp",".v22.name",".v22.name.tmp",
+const SUFFIXES := [".v24.0.save",".v24.1.save",".v24.0.save.tmp",".v24.1.save.tmp",".v24.name",".v24.name.tmp",
+	".v23.0.save",".v23.1.save",".v23.0.save.tmp",".v23.1.save.tmp",".v23.name",".v23.name.tmp",
+	".v22.0.save",".v22.1.save",".v22.0.save.tmp",".v22.1.save.tmp",".v22.name",".v22.name.tmp",
 	".v21.0.save",".v21.1.save",".v21.0.save.tmp",".v21.1.save.tmp",".v21.name",".v21.name.tmp",
 	".0.save",".1.save",".0.save.tmp",".1.save.tmp",".name",".name.tmp"]
 const MAX_OPTION_ID := 2147483646
@@ -80,7 +82,9 @@ func scan(max_water: int) -> Dictionary:
 	return {"entries":entries, "next_id":next}
 
 func title(slot_id: int) -> String:
-	var filename := prefix(slot_id) + ".v22.name"
+	var filename := prefix(slot_id) + ".v24.name"
+	if not FileAccess.file_exists(filename): filename=prefix(slot_id)+".v23.name"
+	if not FileAccess.file_exists(filename): filename=prefix(slot_id)+".v22.name"
 	if not FileAccess.file_exists(filename): filename=prefix(slot_id)+".v21.name"
 	if not FileAccess.file_exists(filename):
 		filename = prefix(slot_id) + ".name"
@@ -95,9 +99,9 @@ func save_title(slot_id: int, raw: String) -> bool:
 	if name.is_empty():
 		name = default_name(slot_id)
 	var base := prefix(slot_id)
-	var path := base + ".v22.name"
+	var path := base + ".v24.name"
 	var tmp := path + ".tmp"
-	if not Store.new(base).has_current_pair() or FileAccess.file_exists(path) or FileAccess.file_exists(base+".v21.name") or FileAccess.file_exists(base+".name") or FileAccess.file_exists(tmp):
+	if not Store.new(base).has_current_pair() or FileAccess.file_exists(path) or FileAccess.file_exists(base+".v23.name") or FileAccess.file_exists(base+".v22.name") or FileAccess.file_exists(base+".v21.name") or FileAccess.file_exists(base+".name") or FileAccess.file_exists(tmp):
 		return false
 	var file := FileAccess.open(tmp, FileAccess.WRITE)
 	if file == null:

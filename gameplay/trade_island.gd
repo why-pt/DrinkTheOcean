@@ -62,6 +62,7 @@ const SpicyFoodArt = preload("res://gameplay/isle_spicy_food_art.gd")
 const ActivityArt = preload("res://gameplay/island_activity_art.gd")
 const Growth = preload("res://economy/market_growth.gd")
 const TankDressing = preload("res://gameplay/tank_dressing.gd")
+const FillTrough = preload("res://gameplay/fill_trough.gd")
 const TradeRules = preload("res://economy/trade_rules.gd")
 const CoastLandmarks = preload("res://gameplay/coast_landmarks.gd")
 const WorkshopDressing = preload("res://gameplay/workshop_dressing.gd")
@@ -228,7 +229,15 @@ func _ready() -> void :
 	add_child(DockDetails.new())
 	var bench: = TradeBase.WORKSHOP_FRAME
 
-	_build_tank(TankDressing.site())
+	# A validated calibrated sight glass is driven by the existing water snapshot.
+	if tank_dressing.prepare_station19():
+		tank_water = MeshInstance3D.new()
+		tank_water.name = "CisternWaterColumn"
+		tank_water.position = TankDressing.site()+Vector3(0,.265+.465,.539)
+		add_child(tank_water)
+		tank_dressing.mount_water19(tank_water)
+	else:
+		_build_tank(TankDressing.site())
 	checkout_dressing.position.y = OpenMap.ground_y(TradeBase.CHECKOUT_FRAME)
 	add_child(checkout_dressing)
 	add_child(pipeline)
@@ -243,9 +252,10 @@ func _ready() -> void :
 	add_child(workshop_dressing)
 	market_courtyard = MarketCourtyardArt.populate(self, height_at)
 	market_promo = MarketPromoArt.populate(self, height_at)
-	var tools: = WorkbenchProps.new()
-	tools.position = Vector3(TradeBase.WORKSHOP.x + 0.035, OpenMap.ground_y(bench) + 0.818, TradeBase.WORKSHOP.y + 0.538)
-	add_child(tools)
+	if not workshop_dressing.has_station19():
+		var tools: = WorkbenchProps.new()
+		tools.position = Vector3(TradeBase.WORKSHOP.x + 0.035, OpenMap.ground_y(bench) + 0.818, TradeBase.WORKSHOP.y + 0.538)
+		add_child(tools)
 	add_child(LightPath.new())
 	add_child(scientist_prop)
 	scientist_prop.position = Vector3(TradeBase.REGISTER.x + 0.98, checkout_dressing.position.y + 0.818, TradeBase.REGISTER.y - 0.44)
@@ -883,14 +893,21 @@ func _build_tank(p: Vector3) -> void :
 	var frame: = _material(Color("#794c35"))
 	for x in [-0.47, 0.47]:
 		_box(self, Vector3(0.13, 0.15, 1.03), p + Vector3(x, 0.076, 0), frame)
-	_cylinder(self, p + Vector3(0, 0.68, 0), 0.465, 0.465, 1.05, teal)
-	_cylinder(self, p + Vector3(0, 1.242, 0), 0.375, 0.467, 0.085, shadow_teal)
+	FillTrough.shell(self,p,.155,FillTrough.CUT_BOTTOM,.465,.465,0.,teal,"TankLowerShell",false,.68)
+	FillTrough.shell(self,p,FillTrough.CUT_BOTTOM,1.205,.465,.465,FillTrough.INNER-.024,teal,"TankShellRecess",true,.68)
+	FillTrough.shell(self,p,1.1995,FillTrough.CUT_TOP,.467,.375,FillTrough.INNER-.024,shadow_teal,"TankShoulderRecess",true,1.242)
+	# Maintain the central hatch above the inner compartment, not across the cutout.
+	_cylinder(self,p+Vector3(0,1.14225,0),FillTrough.INNER-.024,FillTrough.INNER-.024,.2845,shadow_teal)
 	_cylinder(self, p + Vector3(0, 1.3, 0), 0.159, 0.162, 0.042, rim)
 	for y in [0.2, 0.45, 1.07, 1.2]:
-		_cylinder(self, p + Vector3(0, y, 0), 0.483, 0.483, 0.048, rim)
+		if y>=1.07:
+			FillTrough.shell(self,p,y-.024,y+.024,.483,.483,.435,rim,"TankRingRecess")
+		else:
+			_cylinder(self,p+Vector3(0,y,0),.483,.483,.048,rim)
 		for i in 10:
-			var a: = TAU * float(i) / 10.0
-			_ball(self, p + Vector3(cos(a) * 0.48, y, sin(a) * 0.48), 0.021, brass)
+			var a:=TAU*float(i)/10.
+			if y>=1.07 and absf(angle_difference(a,FillTrough.ANGLE))<FillTrough.CUT_HALF+.07:continue
+			_ball(self,p+Vector3(cos(a)*.48,y,sin(a)*.48),.021,brass)
 	_box(self, Vector3(0.15, 1.02, 0.045), p + Vector3(0, 0.73, 0.488), rim)
 	_box(self, Vector3(0.093, 0.94, 0.03), p + Vector3(0, 0.73, 0.515), glass_dark)
 	tank_water = _box(self, Vector3(0.06, 0.93, 0.021), p + Vector3(0, 0.73, 0.539), gauge)

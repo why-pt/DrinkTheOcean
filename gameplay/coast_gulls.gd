@@ -4,6 +4,7 @@ extends Node3D
 var _birds: Array[Node3D] = []
 var _left: Array[Node3D] = []
 var _right: Array[Node3D] = []
+var washer_flight := 0.0
 var _time: = 0.0
 var _world_seconds: = -1.0
 
@@ -43,10 +44,14 @@ func _process(delta: float) -> void :
 		var path: = _flight(cycle)
 		var dt: = 0.04
 		var next: = _flight(fposmod(cycle + dt, 48.0))
+		if i == 0 and washer_flight > 0.0:
+			# One existing gull detours towards the outside lip of the stall.
+			path = _wash_flight(path,washer_flight)
+			next = _wash_flight(next,maxf(0.0,washer_flight-dt))
 		var bird: = _birds[i]
 		bird.position = path
 		var velocity: = next - path
-		var resting: = cycle >= 35.0 and cycle < 42.0
+		var resting: = cycle >= 35.0 and cycle < 42.0 and not (i == 0 and washer_flight > 0.0)
 		if resting or velocity.length_squared() < 1e-05:
 			bird.rotation = Vector3(0.02, 0.52, 0.0)
 		else:
@@ -55,7 +60,7 @@ func _process(delta: float) -> void :
 		var stroke: = sin(cycle * TAU * 2.45) * 0.48
 		var glide: = smoothstep(0.2, 0.78, sin(cycle * TAU / 6.0) * 0.5 + 0.5)
 		var tuck: = 0.0
-		if cycle >= 34.0 and cycle < 43.0:
+		if cycle >= 34.0 and cycle < 43.0 and not (i == 0 and washer_flight > 0.0):
 			tuck = smoothstep(34.0, 35.0, cycle) * (1.0 - smoothstep(42.0, 43.0, cycle))
 		var opening: = lerpf(stroke * (1.0 - glide), -1.32, tuck)
 		_left[i].rotation.z = - opening
@@ -66,6 +71,14 @@ func _process(delta: float) -> void :
 func sound_position(index: int) -> Vector3:
 	if _birds.is_empty(): return Vector3.INF
 	return _birds[posmod(index, _birds.size())].global_position
+
+func _wash_flight(ordinary: Vector3, left: float) -> Vector3:
+	const Base = preload("res://gameplay/trade_base_layout.gd")
+	const Land = preload("res://gameplay/open_map.gd")
+	var t:=clampf(1.0-left/5.0,0.0,1.0)
+	var contact:=Base.CHECKOUT_FRAME
+	var swoop:=Vector3(contact.x-.3+(t-.5)*8.0,Land.ground_y(contact)+2.35+absf(t-.5)*1.8,contact.y+1.0)
+	return ordinary.lerp(swoop,smoothstep(0,.35,t)*(1.0-smoothstep(.64,1,t)))
 
 func _flight(t: float) -> Vector3:
 	var perch: = Vector3(4.43, 0.758, -6.44)

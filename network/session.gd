@@ -12,6 +12,10 @@ signal postcard_notice(message: String)
 
 const UfoRaid = preload("res://events/ufo/ufo_raid.gd")
 var ufo_raid := UfoRaid.new()
+const Washer = preload("res://gameplay/washer/washer_state.gd")
+const WasherChannel = preload("res://network/washer_channel.gd")
+var washer := Washer.new()
+var _washer_channel: WasherChannel
 
 const START_WATER := 1000
 const DRINK_AT := Vector2(0, -2)
@@ -28,6 +32,9 @@ const TradeRules = preload("res://economy/trade_rules.gd")
 const BuyerEventRules = preload("res://economy/buyer_event_rules.gd")
 const OceanVolume = preload("res://economy/ocean_volume.gd")
 const SeaLevel = preload("res://economy/isle_sea_level.gd")
+const Wardrobe = preload("res://resort_wear/wardrobe.gd")
+var wardrobe := Wardrobe.initial()
+var wardrobe_supported := false
 const BuyerArrivalRules = preload("res://economy/buyer_arrival_rules.gd")
 const ScientistRules = preload("res://economy/scientist_rules.gd")
 const Growth = preload("res://economy/market_growth.gd")
@@ -42,7 +49,7 @@ const FerryCycle = preload("res://economy/isle_ferry_cycle.gd")
 const FerryChannel = preload("res://network/ferry_channel.gd")
 const SpicyFood = preload("res://economy/isle_spicy_food.gd")
 const BuildLots = preload("res://economy/isle_build_lots.gd")
-const PROTOCOL := 30
+const PROTOCOL := 32 # Provisional .18 P32; .17 P31 remains separate.
 const Hand = preload("res://economy/hand_loadout.gd")
 const HandChannel = preload("res://network/hand_channel.gd")
 const ActorContact = preload("res://gameplay/actor_contact.gd")
@@ -196,6 +203,7 @@ var _resident_market_fraction_ms := 0.0
 var _resident_market_food_scan := 0.0
 var _obstacle_key: Array = []
 var _obstacles: Array = []
+var freight := preload("res://voyage/channel.gd").new()
 var directions := {}
 var last_drink := {}
 var peer: ENetMultiplayerPeer
@@ -205,6 +213,11 @@ var connecting := false
 var connection_time := 0.0
 
 func _ready() -> void:
+	_washer_channel = WasherChannel.new()
+	_washer_channel.name = &"RegisterWasher"
+	add_child(_washer_channel)
+	freight.name = "SeaFreight"
+	add_child(freight)
 	_hand_channel = HandChannel.new()
 	_hand_channel.name = "IslandHands"
 	add_child(_hand_channel)
@@ -288,7 +301,10 @@ func open(host: bool, address: String, port: int, storage: WorldStore = null, re
 		scoop_masks = saved.get("scoop_masks", [0, 0]) if trade_mode else [0, 0]
 		scoop_equipped = saved.get("scoop_equipped", [0, 0]) if trade_mode else [0, 0]
 		_restore_hands(saved.get("hand_layout"))
+		wardrobe = Wardrobe.restore(saved.get(Wardrobe.KEY)) if trade_mode else Wardrobe.initial()
+		wardrobe_supported = trade_mode
 		cargo = saved.get("cargo", [0, 0])
+		freight.reset(saved.get(freight.SAVE_KEY),saved.get("freight_berth_v1"))
 		tank_units = saved.get("tank_units", 0)
 		tank_level = saved.get("tank_level", 0)
 		market = saved.get("market", Growth.initial()) if trade_mode else Growth.initial()
@@ -308,6 +324,7 @@ func open(host: bool, address: String, port: int, storage: WorldStore = null, re
 		resident_voyage_ms = int(ferry_cycle.left_ms) if int(ferry_cycle.phase) == FerryCycle.APPROACH else 0
 		register_tokens = saved.get("register_tokens", 0)
 		served_count = saved.get("served_count", 0)
+		if trade_mode: washer.restore(saved.get(Washer.SAVE))
 		var fresh_arrivals := BuyerArrivalRules.initial(served_count)
 		fresh_arrivals["version"] = 1
 		arrival_snapshot = saved.get("arrival_snapshot", fresh_arrivals)
@@ -316,6 +333,7 @@ func open(host: bool, address: String, port: int, storage: WorldStore = null, re
 		cups = saved.get("cups", [false, false])
 		_island_events.configure(event_seed, ISLAND_EVENT_SITES)
 		positions[1] = Balance.TradeBase.SPAWNS[0] if trade_mode else Vector2(-1, -1)
+		if trade_mode: freight.rejoin(1)
 		if trade_mode and _day_clock != null:
 			_day_clock.start_host(saved.get("day_clock_ms"))
 			ufo_raid.restore(saved.get(UfoRaid.SAVE))
@@ -340,6 +358,7 @@ func close(message: String) -> void:
 	if store and not _save_session_world():
 		message = "Не удалось записать последнее сохранение."
 	store = null
+	freight.reset(null)
 	pending_peer = 0
 	guest_profile = ""
 	connecting = false
@@ -350,6 +369,7 @@ func close(message: String) -> void:
 	if _day_clock != null:
 		_day_clock.close_clock()
 	ufo_raid.restore(null)
+	washer.restore(null)
 	positions.clear()
 	feet_y.clear()
 	_vertical_speed.clear()
@@ -427,6 +447,8 @@ func close(message: String) -> void:
 	tank_level = 0
 	register_tokens = 0
 	served_count = 0
+	wardrobe=Wardrobe.initial()
+	wardrobe_supported=false
 	arrival_snapshot = BuyerArrivalRules.initial()
 	arrival_snapshot["version"] = 1
 	trade_queue_visible = 0
@@ -465,9 +487,11 @@ func request_slot(version: int, profile: String) -> void:
 	pending_peer = 0
 	_hand_guest_serial=0 # serial belongs to this admitted connection
 	positions[id] = Balance.TradeBase.SPAWNS[1] if trade_mode else Vector2(1, -1)
+	if trade_mode:freight.rejoin(id)
 	slot_result.rpc_id(id, "")
 	status.emit("Гость в игре.")
 	_send_world()
+	if trade_mode: freight.publish()
 	apply_island_state.rpc_id(id, island_event, island_tide_mm)
 	if trade_mode and _ferry_channel != null:
 		_ferry_channel.snapshot.rpc_id(id, ferry_cycle, ferry_settled_recent)
@@ -487,6 +511,7 @@ func _left(id: int) -> void:
 			return
 		if _day_clock != null:
 			_day_clock.forget_peer(id)
+		freight.forget(id)
 		positions.erase(id)
 		feet_y.erase(id)
 		_vertical_speed.erase(id)
@@ -545,6 +570,7 @@ func jump_local() -> void:
 		_jump_channel.request_jump.rpc_id(1)
 
 func _start_jump(id: int) -> bool:
+	if freight.aboard(id): return false
 	if not trade_mode or not positions.has(id) or _vertical_speed.has(id) or booth_users.has(slot(id)):
 		return false
 	var at: Vector2 = positions[id]
@@ -604,6 +630,7 @@ func _move_trade_actor(id: int, intent: Vector2, delta: float, surface: float) -
 func _physics_process(delta: float) -> void:
 	if peer and not multiplayer.is_server() and trade_mode:
 		ufo_raid.advance_visual(delta)
+		washer.visual_tick(delta)
 	if connecting:
 		connection_time += delta
 		if connection_time >= 8.0:
@@ -616,7 +643,9 @@ func _physics_process(delta: float) -> void:
 		if admission_time >= 8.0:
 			peer.disconnect_peer(pending_peer)
 			pending_peer = 0
+	if trade_mode: freight.tick(delta)
 	for id in positions:
+		if freight.aboard(id):continue
 		if booth_users.has(slot(id)):
 			continue
 		var intent: Vector2 = directions.get(id, Vector2.ZERO)
@@ -634,6 +663,7 @@ func _physics_process(delta: float) -> void:
 	# Progress for this physics step uses the existing rate, never a boost
 	# activated by a photo resolving at the end of the same step.
 	if trade_mode:
+		if washer.tick_host(delta): _send_world()
 		_tick_resident_market(delta)
 	_tick_trade_arrival(delta)
 	if trade_mode:
@@ -674,6 +704,40 @@ func day_clock_save_ms() -> int:
 
 func visual_day_ms() -> float:
 	return _day_clock.visual_ms() if _day_clock != null else float(DayClockChannel.Clock.START_MS)
+
+func washer_save() -> Array:
+	return washer.persist()
+
+func washer_available() -> bool:
+	return trade_mode and peer != null and not connecting and (multiplayer.is_server() or washer.offered)
+
+func washer_facing(at: Vector2, foot_y: float, look: Vector3) -> bool:
+	if not look.is_finite() or not at.is_finite() or not is_finite(foot_y) or absf(look.length_squared()-1.0)>0.03: return false
+	var eye := Vector3(at.x,foot_y+1.65,at.y)
+	var spot := Vector3(TradeBase.CHECKOUT_FRAME.x - .2, OpenMap.ground_y(TradeBase.CHECKOUT_FRAME)+.83, TradeBase.CHECKOUT_FRAME.y+.49)
+	return look.dot(eye.direction_to(spot)) >= .62
+
+func washer_operator_ready(id: int) -> bool:
+	if freight.aboard(id):return false
+	if not positions.has(id): return false
+	var seat := slot(id)
+	return Washer.legal_operator(seat, booth_users.has(seat), int(cargo[seat]), actor_airborne(id))
+
+func washer_trigger_local(look: Vector3) -> void:
+	if not washer_available(): return
+	if multiplayer.is_server(): washer_receive(1,washer.serial,look)
+	else: _washer_channel.trigger.rpc_id(1,washer.serial,look)
+
+func washer_receive(id: int, expected: int, look: Vector3) -> void:
+	if not washer_available() or not multiplayer.is_server() or not positions.has(id): return
+	var seat := slot(id)
+	var pos: Vector2 = positions[id]
+	if not washer_operator_ready(id) or not Washer.at_station(pos) or not washer_facing(pos,actor_foot_y(id),look): return
+	var debit := washer.pay_pulse(seat,expected,tank_units,trade_quote_ml())
+	if debit == 0: return
+	tank_units -= debit
+	market_pipe_ready_ml = mini(market_pipe_ready_ml,tank_units)
+	_send_world()
 
 func ufo_save_calendar() -> Array:
 	return ufo_raid.calendar()
@@ -733,6 +797,8 @@ func _tick_island(delta: float) -> void:
 			snapshot = {}
 		else:
 			snapshot.xz = _event_anchor.xz
+	if int(snapshot.get("kind", 0)) == IslandEvents.Kind.GULL_SWARM:
+		if washer.consider_gull(int(snapshot.id),served_count,visual_day_ms()): _send_world(false)
 	if int(snapshot.get("id", -1)) == int(island_event.get("id", -1)) and next_tide == island_tide_mm:
 		return
 	island_event = snapshot
@@ -772,6 +838,7 @@ func slot(id: int) -> int:
 	return 0 if id == 1 else 1
 
 func _interact(id: int, use_bucket: bool, observed_customer: int) -> void:
+	if freight.aboard(id):return
 	var player := slot(id)
 	if not positions.has(id) or booth_users.has(player):
 		return
@@ -905,7 +972,7 @@ func trade_vessel_can_fill(player:int)->bool:
 # Host passes the admitted mover's own position; Main uses that same
 # replicated position for the prompt. Water height and hit are never client claims.
 func trade_intake_probe(at: Vector2, player: int) -> Dictionary:
-	if not trade_mode or not at.is_finite() or player < 0 or player >= cargo.size():
+	if not trade_mode or freight.Routes.GANGWAY.has_point(at) or not at.is_finite() or player < 0 or player >= cargo.size():
 		return {"ok": false, "reason": ShoreIntake.RESULT_POSITION, "edge": Vector2.INF, "target": Vector3.INF}
 	for actor in positions:
 		var id := int(actor)
@@ -966,7 +1033,7 @@ func _tick_trade_arrival(delta: float) -> void:
 			arrival_snapshot.photo_rate = BuyerArrivalRules.RATE_NORMAL
 	else:
 		_reserve_resident_market_order()
-		arrival_snapshot = BuyerArrivalRules.advance(arrival_snapshot, elapsed_ms, _visitor_arrival_percent())
+		arrival_snapshot = BuyerArrivalRules.advance(arrival_snapshot, elapsed_ms, _visitor_arrival_percent(), roundi(100.0*washer.buyer_rate()))
 	_refresh_queue_preview()
 	if trade_queue_visible > old_visible and int(tourism.port) > 0:
 		for i in range(old_visible, trade_queue_visible):
@@ -1050,6 +1117,7 @@ func purchase_request(item: String, expected_level: int) -> void:
 		_purchase(multiplayer.get_remote_sender_id(), item, expected_level)
 
 func _purchase(id: int, item: String, expected_level: int) -> void:
+	if freight.aboard(id):return # No workshop/wardrobe transactions from a moving deck.
 	if not trade_mode or not positions.has(id):
 		return
 	var location: Vector2 = positions[id]
@@ -1059,7 +1127,21 @@ func _purchase(id: int, item: String, expected_level: int) -> void:
 	if location.distance_to(station) > radius:
 		return
 	var player := slot(id)
-	if item.begins_with("scoop_buy_") or item.begins_with("scoop_equip_"):
+	if item.begins_with("wardrobe_"):
+		var outfit := Wardrobe.ITEMS.find(item)
+		var proposal := Wardrobe.propose(wardrobe, player, outfit, expected_level, tokens, TradeRules.SUBUNITS_PER_TOKEN)
+		if proposal.is_empty(): return
+		var old_row:=wardrobe
+		var old_wallet:=tokens
+		wardrobe = proposal.row
+		tokens = proposal.wallet
+		if not _save_session_world():
+			wardrobe=old_row
+			tokens=old_wallet
+			return
+		_send_world(false)
+		return
+	elif item.begins_with("scoop_buy_") or item.begins_with("scoop_equip_"):
 		if not _buy_or_equip_scoop(player, item, expected_level):
 			return
 	elif item == "bucket" or item == "tool":
@@ -1139,9 +1221,16 @@ func _buy_or_equip_scoop(player: int, item: String, expected: int) -> bool:
 		scoop_equipped[player] = kit
 	return true
 
+func costume_id(seat:int)->int:
+	return Wardrobe.chosen(wardrobe,seat)
+
+func costume_save()->Array:
+	return wardrobe.duplicate()
+
 func _visitor_arrival_percent() -> int:
 	# Weather and completed meals apply to the real resident lane only.
-	return Growth.ad_arrival_percent(int(market.ad)) + Tourism.bonus_percent(tourism) + Infrastructure.arrival_bonus_percent(resort) + Attractions.arrival_bonus_percent(attractions) + BuildLots.arrival_bonus_percent(plot_lots)
+	var base := Growth.ad_arrival_percent(int(market.ad)) + Tourism.bonus_percent(tourism) + Infrastructure.arrival_bonus_percent(resort) + Attractions.arrival_bonus_percent(attractions) + BuildLots.arrival_bonus_percent(plot_lots)
+	return Wardrobe.adjusted_rate(base,wardrobe,positions.size()>1,washer.buyer_rate())
 
 func trade_head_ready() -> bool:
 	return _resident_market_slot_ready() and ((int(market.stall) == 0 and int(tourism.port) == 0) or _market_head_wait <= 0.0)
@@ -1271,6 +1360,7 @@ func isle_interact_request(kind: String, expected: int) -> void:
 		_isle_interact(multiplayer.get_remote_sender_id(), kind, expected)
 
 func _isle_interact(id: int, kind: String, expected: int) -> void:
+	if freight.aboard(id):return
 	if not trade_mode or not positions.has(id) or not buckets.has(true):
 		return
 	var at: Vector2 = positions[id]
@@ -1394,6 +1484,7 @@ func postcard_release_local() -> void:
 		_postcard_channel.lens.rpc_id(1, -1, Vector3.ZERO, _postcard_generation)
 
 func _postcard_take_sample(id: int, site: int, look: Vector3, generation: int) -> void:
+	if freight.aboard(id):return
 	if not trade_mode or not positions.has(id):
 		return
 	var player := slot(id)
@@ -1470,6 +1561,7 @@ func lot_action_local(plot_id: int, kind: int, expected_revision: int) -> void:
 		_plot_lot_channel.request.rpc_id(1, plot_id, kind, expected_revision)
 
 func _lot_action(id: int, plot_id: int, kind: int, expected_revision: int) -> void:
+	if freight.aboard(id):return
 	# Admission and physical location are checked against the host position,
 	# never coordinates provided by the caller or a panel that was left open.
 	if not positions.has(id):
@@ -1527,6 +1619,7 @@ func odd_order_request(kind: String, expected: int) -> void:
 		_odd_order_action(multiplayer.get_remote_sender_id(), kind, expected)
 
 func _odd_order_action(id: int, kind: String, expected: int) -> void:
+	if freight.aboard(id):return
 	if not trade_mode or not buckets.has(true) or not positions.has(id):
 		return
 	var at: Vector2 = positions[id]
@@ -1645,6 +1738,7 @@ func market_work_request(expected_segment: int) -> void:
 		_market_work(multiplayer.get_remote_sender_id(), expected_segment)
 
 func _market_work(id: int, expected_segment: int) -> void:
+	if freight.aboard(id):return
 	if not trade_mode or not positions.has(id) or expected_segment != int(market.built):
 		return
 	var location: Vector2 = positions[id]
@@ -1801,6 +1895,7 @@ func scientist_pour_request(order_id: int, poured_ml: int) -> void:
 		_scientist_pour(multiplayer.get_remote_sender_id(), order_id, poured_ml)
 
 func _scientist_pour(id: int, order_id: int, poured_ml: int) -> void:
+	if freight.aboard(id):return
 	if not trade_mode or not positions.has(id) or served_count != order_id:
 		return
 	var location: Vector2 = positions[id]
@@ -1901,6 +1996,7 @@ func photo_request(order_id: int) -> void:
 		_join_photo(multiplayer.get_remote_sender_id(), order_id)
 
 func _join_photo(id: int, order_id: int) -> void:
+	if freight.aboard(id):return
 	if not trade_mode or not positions.has(id) or event_kind != BuyerEventRules.EventKind.TOURIST_PHOTO or order_id != event_order_id or event_remaining_ms <= 0:
 		return
 	var location: Vector2 = positions[id]
@@ -1949,6 +2045,7 @@ func gift_request(order_id: int, accept: bool) -> void:
 		_gift_choice(multiplayer.get_remote_sender_id(), order_id, accept)
 
 func _gift_choice(id: int, order_id: int, accept: bool) -> void:
+	if freight.aboard(id):return
 	if not trade_mode or not positions.has(id) or event_kind != BuyerEventRules.EventKind.KID_GIFT or order_id != event_order_id or event_remaining_ms <= 0:
 		return
 	var location: Vector2 = positions[id]
@@ -2369,7 +2466,11 @@ func _send_world(persist := true) -> void:
 		var wire_market := market.duplicate()
 		var tourism_wire := tourism.duplicate(false)
 		if trade_mode:
+			tourism_wire[Washer.WIRE] = washer.wire()
 			wire_market[POSTCARD_WIRE_KEY] = postcard_mask()
+			# Send stock in transit alongside tank+wallet to prevent a false sale on a single frame.
+			tourism_wire[freight.SAVE_KEY]=freight.ledger.duplicate()
+			tourism_wire[Wardrobe.KEY] = wardrobe.duplicate()
 			tourism_wire[Hand.WIRE] = [Hand.pack(_hands), _hands[0].revision,_hands[1].revision]
 			if ufo_raid.id > 0:
 				tourism_wire[UfoRaid.WIRE] = ufo_raid.wire()
@@ -2395,6 +2496,10 @@ func apply_world(amount: int, wallet: int, levels: Array, equipment: Array, boot
 		for i in 2:
 			scoop_masks[i] = ScoopGear.normalize_mask(owned_scoops[i])
 			scoop_equipped[i] = ScoopGear.normalize_equipped(scoop_masks[i], int(personal_tiers[i]), equipped_scoops[i])
+	var manifest:Variant=tourism_state.get(freight.SAVE_KEY)
+	if trade and freight.Routes.valid(manifest):freight.ledger=manifest.duplicate()
+	wardrobe_supported = trade and Wardrobe.valid(tourism_state.get(Wardrobe.KEY))
+	wardrobe = Wardrobe.restore(tourism_state.get(Wardrobe.KEY)) if wardrobe_supported else Wardrobe.initial()
 	var hands_wire:Variant=tourism_state.get(Hand.WIRE)
 	if trade and hands_wire is Array and hands_wire.size()==3 and hands_wire[1] is int and hands_wire[2] is int and Hand.validate(hands_wire[0],scoop_masks,personal_tiers,scoop_equipped):
 		_hands=Hand.unpack(hands_wire[0])
@@ -2402,6 +2507,7 @@ func apply_world(amount: int, wallet: int, levels: Array, equipment: Array, boot
 		_hands[1].revision=hands_wire[2]
 	else:
 		_restore_hands(null)
+	washer.accept(tourism_state.get(Washer.WIRE) if trade else null)
 	var advertised: Variant = market_state.get(POSTCARD_WIRE_KEY)
 	_postcard_remote_enabled = trade and Postcard.valid_mask(advertised)
 	_postcard.mask = Postcard.normalize_mask(advertised) if _postcard_remote_enabled else 0

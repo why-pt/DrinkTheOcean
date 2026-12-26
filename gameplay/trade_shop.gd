@@ -128,6 +128,8 @@ func _refresh() -> void:
 	_mark_level(register_offer, register_level + 1, TradeRules.TILL_CAPACITIES.size())
 	var gear_offer := _gear_offer(player, tank_level, tokens)
 	var cards := _growth_offers(tokens)
+	if "wardrobe" in _session:
+		cards.merge(preload("res://resort_wear/wardrobe.gd").cards(_session.wardrobe,player,tokens,TOKEN_PARTS,_session.wardrobe_supported))
 	cards["bucket"] = gear_offer
 	cards["tank"] = tank_offer
 	cards["register"] = register_offer

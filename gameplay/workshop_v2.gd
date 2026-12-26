@@ -14,6 +14,9 @@ const CORAL := Color("#ffc0a5")
 const AMBER := Color("#ffc977")
 const NAVY := Color("#172e38")
 const ITEMS := {
+	"wardrobe_0": ["Классический костюм","ГАРДЕРОБ","","<path d=\"M10 15l8-5 6 6 6-6 8 5-3 9-4-2v16H17V22l-4 2z\" fill=\"#ad755a\" stroke=\"#ffe0a2\" stroke-width=\"2\"/>"],
+	"wardrobe_1": ["Форма матроса","ГАРДЕРОБ","","<path d=\"M8 25q3-17 16-17t16 17l-5 7H13z\" fill=\"#ece7c7\" stroke=\"#477782\" stroke-width=\"2\"/><path d=\"M13 29h22v6H13z\" fill=\"#456080\"/>"],
+	"wardrobe_2": ["Жилет картографа","ГАРДЕРОБ","","<path d=\"M6 28q6-2 8-7l3-10h14l4 15 7 3q-16 7-36-1z\" fill=\"#bf9258\" stroke=\"#ffe0a2\" stroke-width=\"2\"/><path d=\"m15 22 17-1 2 4-20 1z\" fill=\"#335368\"/>"],
 	"bucket": ["Ведро", "ЛИЧНОЕ", "Больше воды за рейс", '<path d="M12 16l5 22h14l5-22" fill="#77bbae" stroke="#dcf4e3" stroke-width="2"/><path d="M16 16a8 8 0 0 1 16 0M11 16h26" fill="none" stroke="#f0ddae" stroke-width="3"/>'],
 	"tank": ["Бак", "ОБЩЕЕ", "Больше воды в запасе", '<rect x="12" y="12" width="24" height="27" rx="6" fill="#397f82" stroke="#e1cf9e" stroke-width="2"/><path d="M12 19h24M12 33h24" stroke="#a9d0ce" stroke-width="2"/><path d="M22 18h4v13h-4z" fill="#8ae2d4"/>'],
 	"register": ["Касса", "ОБЩЕЕ", "Реже забирать выручку", '<path d="M12 18l3-7h14l6 7 4 5v15H9V23z" fill="#77bbae" stroke="#e1cf9e" stroke-width="2"/><path d="M9 29h30v9H9z" fill="#aa7753"/><path d="M21 33h6m-11-9h2m4 0h2m4 0h2" stroke="#fff1cc" stroke-width="2"/>'],
@@ -83,6 +86,8 @@ var _laptop_caption: Label
 var _laptop_status: Label
 var _laptop_back := Button.new()
 var _scroll := ScrollContainer.new()
+var _wardrobe_tab := Button.new()
+var _wardrobe_grid := GridContainer.new()
 var _gear_tab := Button.new()
 var _growth_tab := Button.new()
 var _tourism_tab := Button.new()
@@ -138,7 +143,9 @@ func _ready() -> void:
 	_scoop_tab.name = &"ScoopGearTab"
 	_attraction_tab.text = "Места"
 	_attraction_tab.name = &"AttractionsTab"
-	for tab in [_gear_tab, _growth_tab, _tourism_tab, _resort_tab, _scoop_tab, _attraction_tab]:
+	_wardrobe_tab.text = "Гардероб"
+	_wardrobe_tab.name = &"WardrobeTab"
+	for tab in [_gear_tab, _growth_tab, _tourism_tab, _resort_tab, _scoop_tab, _attraction_tab, _wardrobe_tab]:
 		_button_styles(tab)
 		tab.toggle_mode = true
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -150,6 +157,7 @@ func _ready() -> void:
 	_resort_tab.pressed.connect(_show_tab.bind(4))
 	_scoop_tab.pressed.connect(_show_tab.bind(5))
 	_attraction_tab.pressed.connect(_show_tab.bind(6))
+	_wardrobe_tab.pressed.connect(_show_tab.bind(8))
 	_build_laptop_navigation(column)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_scroll.follow_focus = true
@@ -158,10 +166,13 @@ func _ready() -> void:
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(content)
-	for grid: GridContainer in [_grid, _growth_grid, _tourism_grid, _resort_grid, _scoop_grid, _attraction_grid]:
+	for grid: GridContainer in [_grid, _growth_grid, _tourism_grid, _resort_grid, _scoop_grid, _attraction_grid, _wardrobe_grid]:
 		grid.add_theme_constant_override("h_separation", 12)
 		grid.add_theme_constant_override("v_separation", 12)
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(_wardrobe_grid)
+	for id:String in ["wardrobe_0","wardrobe_1","wardrobe_2"]:
+		_add_card(id,ITEMS[id],_wardrobe_grid)
 	content.add_child(_grid)
 	content.add_child(_growth_column)
 	_growth_column.add_theme_constant_override("separation", 12)
@@ -336,6 +347,8 @@ func _show_tab(index: int) -> void:
 	_resort_tab.set_pressed_no_signal(index == 4)
 	_scoop_tab.set_pressed_no_signal(index == 5)
 	_attraction_tab.set_pressed_no_signal(index == 6)
+	_wardrobe_tab.set_pressed_no_signal(index==8)
+	_wardrobe_grid.visible=index==8
 	_grid.visible = index == 0
 	_growth_column.visible = index == 1
 	_tourism_column.visible = index == 2
@@ -360,12 +373,13 @@ func _show_tab(index: int) -> void:
 
 func _resize_cards() -> void:
 	_grid.columns = 3 if size.x >= 665 else 1
+	_wardrobe_grid.columns = _grid.columns
 	_growth_grid.columns = _grid.columns
 	_tourism_grid.columns = _grid.columns
 	_resort_grid.columns = _grid.columns
 	_scoop_grid.columns = 2 if size.x >= 505 else 1
 	_attraction_grid.columns = 2 if size.x >= 505 else 1
-	_market_tabs.columns = 6 if size.x >= 685 else (3 if size.x >= 390 else 2)
+	_market_tabs.columns = 4 if size.x >= 685 else (3 if size.x >= 390 else 2)
 
 func _add_card(id: String, spec: Array, target: Container) -> void:
 	var growth := id.begins_with("tourism_") or id.begins_with("resort_") or id.begins_with("scoop_") or id.begins_with("attraction_") or id in ["resident_ship", "spicy_stall"] or id in ["stall", "advertising", "filter", "route", "laptop_advertising"]

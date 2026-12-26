@@ -58,6 +58,18 @@ vec2 shore_out_gradient(vec2 dx, vec2 dy, float distance_field) {
 	return grad * inversesqrt(max(dot(grad, grad), 0.035));
 }
 
+// Attenuate a moving wave before it shrinks below one screen pixel. The
+// underlying phase remains in island space, not in camera space.
+float wave_filter(float phase) {
+	return 1.0 - smoothstep(0.33, 1.49, fwidth(phase));
+}
+
+// Signed slope of a rounded, slightly asymmetric wave profile. The crest has
+// a steeper face than the trough; its color and normal use the same phase.
+float wave_slope(float phase, float phase_height, float sharpness) {
+	return cos(phase) * (1.0 + sharpness * phase_height);
+}
+
 void fragment() {
 	vec2 p = world_p.xz;
 	float t = TIME;
@@ -74,67 +86,77 @@ void fragment() {
 	vec2 footprint_y = dFdy(p);
 	float footprint = max(length(footprint_x), length(footprint_y));
 	vec2 shore_out = shore_out_gradient(footprint_x, footprint_y, shore_sdf);
-	float near_detail = 1.0 - smoothstep(0.040, 0.18, footprint);
-	float mid_detail = 1.0 - smoothstep(0.070, 0.40, footprint);
-	float roll = noise2(p * 0.41 + vec2(t * 0.105, -t * 0.081));
-	float spread = noise2(p * 0.79 + vec2(-t * 0.069, -t * 0.087));
-	float lace = noise2(p * 2.64 + vec2(-t * 0.11, t * 0.16));
-	float flecks = noise2(p * 5.3 + vec2(-t * 0.14, 0.075 * t));
-	float depth = max(0.0, coast);
-
-	// Distinct offshore groundswell, cross-chop and local shoaling: world distances
-	// are deliberately different (12 m, 4 m and ~1.5 m) rather than synced ripples.
+	float near_detail = 1.0 - smoothstep(0.045, 0.25, footprint);
+	float mid_detail = 1.0 - smoothstep(0.13, 0.70, footprint);
+	// This is an optical wave field on the existing opaque plane, NOT a new
+	// sea elevation. Preserve the precise shoreline, fish pigments and boats.
 	vec2 swell_dir = vec2(0.515, -0.857);
 	vec2 cross_dir = vec2(-0.334, -0.943);
 	vec2 chop_dir = vec2(0.955, 0.297);
-	float phase_a = dot(p, swell_dir) * 0.535 + t * 0.67 + roll * 1.65;
-	float phase_b = dot(p, cross_dir) * 1.51 + t * 1.18 + spread * 2.45;
-	float phase_c = dot(p, chop_dir) * 2.72 - t * 1.31 + roll * 1.79 + lace * 1.41;
-	float distance_falloff = 1.0 - smoothstep(25.0, 100.0, distance_to_view);
-	float far_keep = mix(0.45, 1.0, mid_detail);
-	float cross_filter = 1.0 - smoothstep(0.47, 1.55, fwidth(phase_b));
-	float chop_filter = 1.0 - smoothstep(0.35, 1.10, fwidth(phase_c));
-	vec2 swell_slope = swell_dir * cos(phase_a) * mix(0.069, 0.125, roll);
-	swell_slope += cross_dir * cos(phase_b) * cross_filter * (0.023 + spread * 0.061);
-	swell_slope += chop_dir * cos(phase_c) * chop_filter * lace * 0.043;
+	// Slow wind packets travel with the swell. Elongated noise across the
+	// crests breaks the repeating bands without a screen-sized texture.
+	vec2 swell_across = vec2(-swell_dir.y, swell_dir.x);
+	vec2 group_uv = vec2(dot(p, swell_dir) * 0.12, dot(p, swell_across) * 0.16);
+	float roll = noise2(group_uv - vec2(t * 0.09, t * 0.022));
+	float spread = noise2(p * 0.54 - cross_dir * t * 0.19);
+	float lace = noise2(p * 2.19 - swell_dir * t * 0.37);
+	float flecks = noise2(p * 4.7 - chop_dir * t * 0.54);
+	float depth = max(0.0, coast);
 
-	// Near shore the crests curve parallel to the shoreline and run inward as
-	// the depth-based phase advances; waves themselves never move geometry/fish.
-	float shoal_phase = depth * 4.12 + t * 1.86 + spread * 1.92;
-	float shoal_filter = 1.0 - smoothstep(0.41, 1.36, fwidth(shoal_phase));
-	float shallow_packets = smoothstep(0.20, 0.69, depth) * (1.0 - smoothstep(1.70, 5.2, depth));
-	float facing = mix(0.43, 1.0, abs(dot(shore_out, swell_dir)));
-	vec2 shoreline_slope = shore_out * cos(shoal_phase) * 0.118 * facing * shoal_filter;
-	vec2 slope = mix(swell_slope, shoreline_slope + swell_slope * 0.34, shallow_packets);
-	slope *= distance_falloff * far_keep;
+	// Offshore swell (10.3 m) and intersecting shorter waves (3.8 m, 1.9 m).
+	// k*x - w*t gives actual directional phase travel, not a standing pulse.
+	float phase_a = dot(p, swell_dir) * 0.61 - t * 0.92 + roll * 2.75;
+	float phase_b = dot(p, cross_dir) * 1.66 - t * 1.63 + spread * 1.08 + roll * 0.45;
+	float phase_c = dot(p, chop_dir) * 3.26 - t * 2.05 + roll * 0.94 + lace * 0.48;
+	float distance_falloff = 1.0 - smoothstep(45.0, 270.0, distance_to_view);
+	float swell_filter = wave_filter(phase_a);
+	float cross_filter = wave_filter(phase_b);
+	float chop_filter = wave_filter(phase_c);
+	float crest_a = sin(phase_a);
+	float crest_b = sin(phase_b);
+	float crest_c = sin(phase_c);
+	vec2 swell_slope = swell_dir * wave_slope(phase_a, crest_a, 0.38) * mix(0.115, 0.196, roll) * swell_filter;
+	swell_slope += cross_dir * wave_slope(phase_b, crest_b, 0.27) * cross_filter * mix(0.048, 0.097, spread);
+	swell_slope += chop_dir * wave_slope(phase_c, crest_c, 0.18) * chop_filter * mix(0.016, 0.047, lace);
+
+	// Shoaling crests bend along the curved coast. coast = 0 at the *current*
+	// tide/drawdown level. The '+ t' term propagates crests toward coast=0 at
+	// about 0.45 m/s before warp. Cross-swell fades only in the shallow zone.
+	float shoal_phase = depth * 4.34 + t * 1.95 + roll * 1.68 + spread * 0.84;
+	float shoal_crest = sin(shoal_phase);
+	float shoal_filter = wave_filter(shoal_phase);
+	float shallow_packets = smoothstep(0.04, 0.40, depth) * (1.0 - smoothstep(3.1, 6.7, depth));
+	float facing = mix(0.56, 1.0, abs(dot(shore_out, swell_dir)));
+	vec2 shoreline_slope = shore_out * wave_slope(shoal_phase, shoal_crest, 0.56) * 0.230 * facing * shoal_filter;
+	vec2 slope = mix(swell_slope, shoreline_slope + swell_slope * 0.30, shallow_packets);
+	slope *= distance_falloff;
 
 	vec2 da = vec2(0.902, 0.432);
 	vec2 db = vec2(-0.287, 0.958);
-	float pa = dot(p, da) * 7.30 + t * 1.73 + roll * 4.33 + lace * 1.08;
-	float pb = dot(p, db) * 11.35 - t * 2.27 + spread * 4.17;
-	float wave_aa = 1.0 - smoothstep(0.26, 1.16, max(fwidth(pa), fwidth(pb)));
-	vec2 capillary = (da * cos(pa) * 0.057 + db * cos(pb) * 0.030)
-		* wave_aa * near_detail * mix(0.31, 0.94, spread);
+	float pa = dot(p, da) * 10.1 - t * 2.38 + roll * 3.42 + lace * 1.08;
+	float pb = dot(p, db) * 17.4 - t * 3.49 + spread * 3.11;
+	float wave_aa = wave_filter(pa);
+	float fine_aa = wave_filter(pb);
+	vec2 capillary = (da * cos(pa) * wave_aa * 0.047 + db * cos(pb) * fine_aa * 0.023)
+		* near_detail * mix(0.42, 0.98, spread);
 	vec3 n = normalize(vec3(-slope.x - capillary.x, 1.0, -slope.y - capillary.y));
 	float shelf = smoothstep(0.0, 2.04, depth);
 	vec3 color = mix(wet_sand, lagoon, shelf);
 	float far_water = 1.0 - exp(-depth * 0.065);
 	color = mix(color, ocean, far_water * smoothstep(0.94, 4.4, depth));
-	float trough = mix(sin(phase_a) * 0.65 + sin(phase_b) * 0.35, sin(shoal_phase), shallow_packets * 0.66) * spread * distance_falloff;
-	color += vec3(0.016, 0.043, 0.050) * mix(.26,1.0,water_daylight) * trough * smoothstep(0.13, 1.6, depth);
+	// The virtual relief is visible even from angles without direct sun glint.
+	// Keep crest/trough tint subtle (not painted bands); sky and glint use the
+	// same slopes for moving highlights. Filter the color at the same scale.
+	float offshore_crest = crest_a * 0.69 * swell_filter + crest_b * 0.23 * cross_filter + crest_c * 0.08 * chop_filter;
+	float wave_relief = mix(offshore_crest, shoal_crest * shoal_filter, shallow_packets * 0.81);
+	float relief_strength = distance_falloff * smoothstep(0.05, 0.78, depth) * mix(0.55, 1.0, roll);
+	color += vec3(0.026, 0.078, 0.087) * mix(0.28, 1.0, water_daylight) * wave_relief * relief_strength;
 
-	// Diffuse texture only: wind-combed patches stretched along a shared current
-	// with different lengths in sheltered and exposed areas. No new wave normals,
-	// white foam, or highlights; fragments fade before they become sub-pixel.
-	vec2 flow = vec2(0.826, 0.564);
-	vec2 flow_cross = vec2(-flow.y, flow.x);
-	vec2 grain_uv = vec2(dot(p, flow) * 0.72, dot(p, flow_cross) * 2.96);
-	grain_uv += vec2(-t * 0.32 + roll * 0.55, t * 0.058 + spread * 0.63);
-	float grain = noise2(grain_uv);
-	float sample_fade = 1.0 - smoothstep(0.21, 0.62, max(fwidth(grain_uv.x), fwidth(grain_uv.y)));
-	float surface_band = smoothstep(0.36, 1.45, depth) * (1.0 - smoothstep(11.0, 29.0, distance_to_view));
-	float texture_mix = sample_fade * surface_band * mix(0.46, 1.0, spread);
-	float swept = smoothstep(0.36, 0.77, grain) - 0.44;
+	// Reuse existing wave packets for fine surface color; no seventh noise
+	// octave or screen/depth copy for this full-screen Compatibility material.
+	float surface_band = smoothstep(0.36, 1.45, depth) * (1.0 - smoothstep(18.0, 43.0, distance_to_view));
+	float texture_mix = near_detail * surface_band * mix(0.46, 1.0, spread);
+	float swept = crest_c * chop_filter * 0.44;
 	float breaks = (lace - 0.5) * (0.32 + 0.34 * flecks);
 	color += (vec3(0.027, 0.056, 0.069) * swept + vec3(0.019, 0.037, 0.045) * breaks) * texture_mix * mix(.20,1.0,water_daylight);
 	// Dim bottom caustics: maintain silhouettes of fish and ray on the opaque sea.
@@ -152,47 +174,52 @@ void fragment() {
 	float reflection_y = max(0.0, reflected_ray.y);
 	vec3 sky_sample = mix(sky_reflection, high_sky_color, smoothstep(0.0, 0.68, reflection_y));
 	float horizon_face = pow(1.0 - clamp(dot(view, n), 0.0, 1.0), 4.0);
-	float reflection_gain = mix(0.035, 0.44, horizon_face) * mix(0.45, 1.0, shelf);
+	float reflection_gain = mix(0.047, 0.64, horizon_face) * mix(0.41, 1.0, shelf);
 	color = mix(color, sky_sample, reflection_gain);
 	vec3 sun = normalize(harbor_sun_direction);
-	vec3 half_vector = normalize(view + sun);
+	vec3 solar_half = view + sun;
+	vec3 half_vector = solar_half / max(0.0001, length(solar_half));
 	float aligned = max(0.0, dot(n, half_vector));
-	float source = pow(aligned, 16.0) * 0.079;
-	float spark = pow(aligned, 79.0) * 0.24 * mix(0.42, 0.92, spread);
+	float source = pow(aligned, 18.0) * 0.135;
+	float spark = pow(aligned, 69.0) * 0.39 * mix(0.42, 0.92, spread);
 	float capillary_crest = 0.60 * sin(pa) + 0.40 * sin(pb);
 	spark += pow(aligned, 120.0) * smoothstep(0.51, 0.83, capillary_crest)
 		* smoothstep(0.40, 0.72, flecks * 0.68 + lace * 0.32) * wave_aa * 0.67;
-	float glint = min(0.64, (source + spark) * (0.25 + 0.75 * near_detail) * distance_falloff);
+	float glint = min(0.58, (source + spark) * (0.42 + 0.58 * near_detail) * distance_falloff);
 	// A soft, broken sky reflection catches middle-distance crests before aerial haze.
-	float sky_facets = smoothstep(0.02, 0.24, max(0.0, -dot(slope, view.xz)));
-	sky_facets *= mix(0.4, 1.0, spread) * mid_detail * distance_falloff;
-	color = mix(color, mix(sky_sample, sunlight_color, 0.21*solar_glint), sky_facets * horizon_face * 0.126);
+	float sky_facets = smoothstep(0.032, 0.245, max(0.0, -dot(slope, view.xz)));
+	sky_facets *= mix(0.47, 1.0, spread) * mid_detail * distance_falloff;
+	color = mix(color, mix(sky_sample, sunlight_color, 0.16*solar_glint), sky_facets * (0.08 + horizon_face * 0.25));
 	color = mix(color, sunlight_color, glint*solar_glint);
 
-	// Wash fronts oscillate around the true tidal line. A visible incoming crest
-	// moves coastward; the returning film stays thin and broken. No far-field foam.
-	float pulse_a = 0.5 + 0.5 * sin(t * 1.39 + roll * 3.15 + spread * 1.57);
-	float pulse_b = 0.5 + 0.5 * sin(t * 1.39 + roll * 3.15 + spread * 1.57 - 1.55);
-	float irregularity = (lace - 0.5) * 0.079 + (roll - 0.5) * 0.086;
-	float front = coast - (0.184 - 0.145 * pulse_a) + irregularity;
-	float retreat = coast - (0.278 + 0.119 * pulse_b) + irregularity * 1.36;
+	// True-edge wash + an incoming train of breaking crests. Foam follows the
+	// same shoal phase as the normal, not a second independent clock. All masks
+	// live seaward of coast=0, so a lower tide cannot paint the old dry shoreline.
+	float reach = 0.5 + 0.5 * sin(t * 1.95 + roll * 1.68 + spread * 0.84 - 0.78);
+	float irregularity = (lace - 0.5) * 0.065 + (roll - 0.5) * 0.053;
+	float front = coast - (0.175 - 0.095 * reach) + irregularity;
 	float aa = max(fwidth(front), 0.008);
-	float foam_width = mix(0.028, 0.082, lace);
-	float pocket = smoothstep(0.27, 0.71, lace * 0.67 + flecks * 0.33);
+	float foam_width = mix(0.030, 0.074, lace);
+	float pocket = smoothstep(0.16, 0.78, lace * 0.73 + flecks * 0.27);
+	float wet_gate = smoothstep(0.0, 0.036, coast);
+	float edge_wash = 1.0 - smoothstep(0.34, 0.70, depth);
 	float front_band = 1.0 - smoothstep(foam_width * 0.51, foam_width + aa, abs(front));
-	float outer_flecks = smoothstep(0.42, 0.82, flecks)
-		* (1.0 - smoothstep(0.011, 0.037 + aa, abs(retreat)));
-	float film = near_detail * (1.0 - smoothstep(0.075, 0.220, abs(front)))
-		* pocket * mix(0.34, 1.0, pulse_a);
-	color = mix(color, mix(foam_color, vec3(0.77, 0.87, 0.81), water_daylight), film * 0.15);
-	float foam = near_detail * (front_band * mix(0.20, 0.86, pocket) * mix(0.61, 1.0, pulse_a)
-		+ outer_flecks * mix(0.14, 0.40, pulse_b));
+	float film = near_detail * (1.0 - smoothstep(0.075, 0.235, abs(front))) * pocket * mix(0.30, 0.86, reach);
+	float breaking_zone = smoothstep(0.13, 0.38, depth) * (1.0 - smoothstep(1.55, 3.35, depth));
+	// White curls crest near the shore; the broader greenish trail dissipates.
+	float breaking = smoothstep(0.82, 0.975, shoal_crest) * shoal_filter;
+	float ragged_crest = mix(0.10, 0.88, smoothstep(0.35, 0.72, mix(0.5, lace, near_detail) * 0.62 + roll * 0.38));
+	float trailing = smoothstep(0.43, 0.93, sin(shoal_phase - 0.43)) * shoal_filter;
+	float spume = smoothstep(0.51, 0.80, flecks) * shoal_filter * near_detail;
+	float whitewater = breaking_zone * facing * (breaking * ragged_crest * 0.65 + trailing * spume * 0.16);
+	float foam = wet_gate * (edge_wash * near_detail * front_band * mix(0.23, 0.74, pocket) * mix(0.58, 1.0, reach) + whitewater * mid_detail);
+	color = mix(color, mix(foam_color, lagoon, 0.41), wet_gate * clamp(edge_wash * film * 0.21 + breaking_zone * trailing * 0.12, 0.0, 0.30));
 	float view_grazing = pow(1.0 - abs(view.y), 3.0);
-	float haze = 1.0 - exp(-max(distance_to_view - 7.0, 0.0) * 0.050);
-	color = mix(color, sky_reflection, clamp(view_grazing * (0.058 + 0.94 * haze), 0.0, 0.988));
+	float haze = 1.0 - exp(-max(distance_to_view - 15.0, 0.0) * 0.018);
+	color = mix(color, sky_reflection, clamp(view_grazing * (0.066 + 0.91 * haze), 0.0, 0.981));
 	// Atmospheric fade follows the observer, never an axis-aligned world boundary.
 	float ocean_edge = smoothstep(110.0, 560.0, length(delta.xz));
 	color = mix(color, sky_reflection, ocean_edge * 0.99);
-	color = mix(color, foam_color, clamp(foam, 0.0, 0.91));
-	ALBEDO = color;
+	color = mix(color, foam_color, clamp(foam * mix(0.63, 1.0, water_daylight), 0.0, 0.82));
+	ALBEDO = max(color, vec3(0.0));
 }

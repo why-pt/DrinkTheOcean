@@ -1,13 +1,24 @@
 extends Node3D
 ## Shared first-/third-person original artifact, 188 mm across. Dial normal
 ## +Y, forward mark -Z. No player data, camera, physics or idle processing.
+const HeldArt=preload("res://gameplay/held_art_r7.gd")
+var art_lod1:=false
+var _art_parts:Dictionary={}
 var _needle:=Node3D.new()
 var _north:=Node3D.new()
 
 func set_bearings(needle_angle:float,north_angle:float)->void:
 	_needle.rotation.y=needle_angle;_north.rotation.y=north_angle
 
+func art_socket(id:String,default_value:=Vector3.ZERO)->Vector3:
+	return HeldArt.point(_art_parts,id,self,default_value)
 func _ready()->void:
+	_art_parts=HeldArt.attach(self,"compass",art_lod1)
+	if not _art_parts.is_empty():
+		_needle.free();_north.free()
+		_needle=_art_parts.needle;_north=_art_parts.north
+		for node:Node3D in [_needle,_north,_art_parts.lid]:HeldArt.promote(node,self)
+		return
 	var brass:=_mat("#c39651",.40,.64,.06)
 	var pale:=_mat("#ead298",.38,.38,.1)
 	var dark:=_mat("#204b53",.69,.2,.08)

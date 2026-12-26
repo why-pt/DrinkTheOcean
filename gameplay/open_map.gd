@@ -61,6 +61,7 @@ const SDF_RANGE := 24.0
 static var _coast_image: Image
 static var _coast_texture: ImageTexture
 
+const FREIGHT_GANGWAY := Rect2(-2.39,-10.24,1.08,7.23)
 const PIER := Rect2(3.43, -6.54, 0.96, 3.36)
 # Only broad cores are solid; outer shelves and the eastern approach stay walkable.
 const HEADLAND_CORES: Array[Vector4] = [
@@ -119,6 +120,7 @@ static func ground_y(p: Vector2) -> float:
 
 static func foot_y(p: Vector2) -> float:
 	var y := ground_y(p)
+	if FREIGHT_GANGWAY.has_point(p):return maxf(y,.148)
 	if PIER.has_point(p):
 		return maxf(y, 0.151 * smoothstep(0.0, 0.42, -p.y - 3.18))
 	return y
@@ -132,12 +134,12 @@ static func _blocked_by_rock(p: Vector2) -> bool:
 static func walkable(p: Vector2, surface_y: float = TIDE_FULL) -> bool:
 	if not p.is_finite() or _blocked_by_rock(p):
 		return false
-	if PIER.has_point(p):
+	if PIER.has_point(p) or FREIGHT_GANGWAY.has_point(p):
 		return true
 	return ground_y(p) >= surface_y - WADING_DEPTH
 
 static func walk_speed(p: Vector2, surface_y: float) -> float:
-	if PIER.has_point(p):
+	if PIER.has_point(p) or FREIGHT_GANGWAY.has_point(p):
 		return 1.0
 	var depth := surface_y - ground_y(p)
 	return lerpf(1.0, 0.73, smoothstep(0.005, WADING_DEPTH, depth))

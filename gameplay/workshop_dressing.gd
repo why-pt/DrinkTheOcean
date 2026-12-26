@@ -2,6 +2,11 @@ extends Node3D
 ## Cosmetic workstation props attached to TradeIsland; interaction stays on Session.
 const Balance = preload("res://economy/balance.gd")
 
+const Harbour19 = preload("res://gameplay/harbour19_art.gd")
+var _workbench19: Node3D
+func has_station19() -> bool:
+	return is_instance_valid(_workbench19)
+
 var _bench_lens: StandardMaterial3D
 var _bench_motion: Tween
 var _bench_open := false
@@ -9,6 +14,24 @@ var _bench_open := false
 func _ready() -> void:
 	var frame := Balance.TradeBase.WORKSHOP_FRAME
 	position = Vector3(frame.x, preload("res://gameplay/open_map.gd").ground_y(frame), frame.y)
+	_workbench19 = Harbour19.model("RepairWorkshop.gltf",["Shipyard","BenchLens"],{
+		"SOCKET_BenchTop":Vector3(0,.818,.012),"SOCKET_FrontApproach":Vector3(0,0,-.75),
+		"SOCKET_Lantern":Vector3(.464,.892,-.164)})
+	if _workbench19:
+		var lens := _workbench19.find_child("BenchLens",true,false) as MeshInstance3D
+		var glass := lens.mesh.surface_get_material(0) as StandardMaterial3D
+		if glass != null:
+			_bench_lens = glass.duplicate() as StandardMaterial3D
+			_bench_lens.emission_enabled=true
+			_bench_lens.emission=Color("#ffbb68")
+			_bench_lens.emission_energy_multiplier=.38
+			lens.set_surface_override_material(0,_bench_lens)
+			_workbench19.name="ShipwrightBench"
+			add_child(_workbench19)
+			_apron()
+			return
+		_workbench19.free()
+		_workbench19=null
 	var ink := _mat("#253e49")
 	var teal := _mat("#356c70")
 	var amber := _mat("#da9b3b", 0.54)

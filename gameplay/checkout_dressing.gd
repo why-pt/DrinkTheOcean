@@ -1,6 +1,9 @@
 extends Node3D
 ## Decorative checkout dressing. No collision, input, or authoritative state.
 
+const Harbour19=preload("res://gameplay/harbour19_art.gd")
+var _market19:Node3D
+var _sign18:Array[Node3D]=[]
 const Joinery = preload("res://gameplay/harbor_joinery.gd")
 const WoodShader = preload("res://gameplay/coast_surface_wood.gdshader")
 const StallCanopy = preload("res://gameplay/harbor_canvas.gd")
@@ -37,15 +40,28 @@ var _receipt_motion: Tween
 func _ready() -> void:
 	var till := Vector3(Balance.TRADE_REGISTER.x, 0.0, Balance.TRADE_REGISTER.y)
 	var kiosk := till + Vector3(0.45, 0.0, -0.30)
+	_market19=Harbour19.model("WaterMarket.gltf",[
+		"Stall","Marquee","ServiceCounter","CashDrawer","TillTokens","SpareBottles","BottleRack","Linen"],{
+		"SOCKET_Receipt":Vector3(.307,.832,.268),"SOCKET_CashTray":Vector3(.03,.832,.199),
+		"SOCKET_E_approach":Vector3(-.45,0,.30),"SOCKET_WasherPadA":Vector3(-.49,.817,.485),
+		"SOCKET_WasherPadB":Vector3(-.22,.817,.507),"SOCKET_WasherPadC":Vector3(.08,.817,.479)})
+	if _market19:
+		_market19.name="HarbourServiceCounter"
+		_market19.position=kiosk
+		add_child(_market19)
+	var before_sign:=get_child_count()
+	preload("res://gameplay/boardwalk_print/printed_sign.gd").cashier(self,kiosk)
+	for piece in get_children().slice(before_sign):
+		_sign18.append(piece as Node3D)
 	_build_stall(kiosk)
 	_build_register_tier(kiosk)
-	preload("res://gameplay/boardwalk_print/printed_sign.gd").cashier(self,kiosk)
 
 	# Small numbered service plaque on the kiosk fascia.
-	var badge := kiosk + Vector3(0.16, 0.56, 0.459)
-	_capsule(badge, 0.27, 0.069, 0.027, teal)
-	_coin(badge + Vector3(-0.174, 0, 0.021), 0.041)
-	_label("ВОДА", badge + Vector3(0.047, 0.004, 0.021), 35, 0.0025)
+	if not _market19:
+		var badge := kiosk + Vector3(0.16, 0.56, 0.459)
+		_capsule(badge, 0.27, 0.069, 0.027, teal)
+		_coin(badge + Vector3(-0.174, 0, 0.021), 0.041)
+		_label("ВОДА", badge + Vector3(0.047, 0.004, 0.021), 35, 0.0025)
 
 	# Shallow counting tray on the counter; decorative tokens are not the balance.
 	var tray := kiosk + Vector3(0.03, 0.832, 0.199)
@@ -54,17 +70,26 @@ func _ready() -> void:
 	_cash_tray.position = tray
 	_tray_rest = tray
 	add_child(_cash_tray)
-	var first_tray_piece := get_child_count()
-	_box(tray, Vector3(0.22, 0.031, 0.158), navy)
-	for x: float in [-0.102, 0.102]:
-		_box(tray + Vector3(x, 0.025, 0), Vector3(0.016, 0.026, 0.151), teal)
-	for z: float in [-0.072, 0.072]:
-		_box(tray + Vector3(0, 0.025, z), Vector3(0.219, 0.026, 0.015), teal)
-	for index in 3:
-		_tray_coins.append(_disk(tray + Vector3(-0.055, 0.023 + index * 0.009, -0.013), 0.032, 0.008, gold))
-	_tray_coins.append(_disk(tray + Vector3(0.04, 0.022, 0.020), 0.035, 0.009, gold))
-	for piece in get_children().slice(first_tray_piece):
-		piece.reparent(_cash_tray, true)
+	if not _market19:
+		var first_tray_piece := get_child_count()
+		_box(tray, Vector3(0.22, 0.031, 0.158), navy)
+		for x: float in [-0.102, 0.102]:
+			_box(tray + Vector3(x, 0.025, 0), Vector3(0.016, 0.026, 0.151), teal)
+		for z: float in [-0.072, 0.072]:
+			_box(tray + Vector3(0, 0.025, z), Vector3(0.219, 0.026, 0.015), teal)
+		for index in 3:
+			_tray_coins.append(_disk(tray + Vector3(-0.055, 0.023 + index * 0.009, -0.013), 0.032, 0.008, gold))
+		_tray_coins.append(_disk(tray + Vector3(0.04, 0.022, 0.020), 0.035, 0.009, gold))
+		for piece in get_children().slice(first_tray_piece):
+			piece.reparent(_cash_tray, true)
+	else:
+		var authored_tray:=_market19.find_child("CashDrawer",true,false) as MeshInstance3D
+		var coins:=_market19.find_child("TillTokens",true,false) as MeshInstance3D
+		authored_tray.owner=null
+		coins.owner=null
+		authored_tray.reparent(_cash_tray,true)
+		coins.reparent(_cash_tray,true)
+		_tray_coins.append(coins)
 	_set_tray_coins(false)
 	_make_receipt(kiosk + Vector3(0.307, 0.832, 0.268))
 
@@ -73,12 +98,14 @@ func _ready() -> void:
 	var panel := kiosk + Vector3(-0.25, 1.21, 0.395)
 	var backing := _finish("#162d38", 0.82)
 	backing.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_box(panel + Vector3(-0.36, 0, -0.035), Vector3(0.10, 0.064, 0.11), navy)
+	if not _market19:
+		_box(panel + Vector3(-0.36, 0, -0.035), Vector3(0.10, 0.064, 0.11), navy)
 	# A small order slip on a timber clipboard, plus a separate cash strip.
 	# The atlas repaints only when the sale state changes; neither surface emits light.
 	var wood := _wood_surface("#725039", "#a57a4c", 0.55, 1)
 	var clip := _finish("#a98f6c", 0.52, 0.52)
-	_box(panel + Vector3(0, 0.015, 0), Vector3(0.681, 0.232, 0.043), wood)
+	if not _market19:
+		_box(panel + Vector3(0, 0.015, 0), Vector3(0.681, 0.232, 0.043), wood)
 	var print_layer := SubViewport.new()
 	print_layer.name = "CheckoutScreen"
 	print_layer.size = CheckoutDisplay.RES
@@ -89,13 +116,16 @@ func _ready() -> void:
 	_readout = CheckoutDisplay.new()
 	print_layer.add_child(_readout)
 	var order_face := panel + Vector3(0, 0.012, 0.024)
-	_box(order_face + Vector3(0.003, -0.007, -0.001), Vector3(0.617, 0.198, 0.006), _finish("#cfb990", 0.98))
+	if not _market19:
+		_box(order_face + Vector3(0.003, -0.007, -0.001), Vector3(0.617, 0.198, 0.006), _finish("#cfb990", 0.98))
 	_printed_checkout_face(&"CheckoutReadout", order_face + Vector3(0, 0, 0.004),
 		Vector2(0.609, 0.197), print_layer, 0.0, 0.70)
-	for x in [-0.241, 0.241]:
-		_box(order_face + Vector3(x, 0.099, 0.007), Vector3(0.047, 0.027, 0.019), clip)
+	if not _market19:
+		for x in [-0.241, 0.241]:
+			_box(order_face + Vector3(x, 0.099, 0.007), Vector3(0.047, 0.027, 0.019), clip)
 	var tally := panel + Vector3(0, -0.145, 0)
-	_box(tally, Vector3(0.455, 0.074, 0.042), wood)
+	if not _market19:
+		_box(tally, Vector3(0.455, 0.074, 0.042), wood)
 	_printed_checkout_face(&"CheckoutTillStrip", tally + Vector3(0, 0, 0.024),
 		Vector2(0.429, 0.058), print_layer, 0.74, 0.26)
 	_refresh_display()
@@ -137,9 +167,10 @@ func _printed_checkout_face(title: StringName, at: Vector3, size: Vector2, impri
 
 ## Shelter, stall and shop use the same service counter and gameplay anchor.
 func _make_receipt(at: Vector3) -> void:
-	var printer := _finish("#394b4b", 0.74)
-	_box(at + Vector3(0, 0.019, -0.055), Vector3(0.115, 0.040, 0.09), printer)
-	_box(at + Vector3(0, 0.026, -0.010), Vector3(0.088, 0.006, 0.004), navy)
+	if not _market19:
+		var printer := _finish("#394b4b", 0.74)
+		_box(at + Vector3(0, 0.019, -0.055), Vector3(0.115, 0.040, 0.09), printer)
+		_box(at + Vector3(0, 0.026, -0.010), Vector3(0.088, 0.006, 0.004), navy)
 	_receipt = Node3D.new()
 	_receipt.name = &"SaleReceipt"
 	add_child(_receipt)
@@ -213,6 +244,18 @@ func _build_stall(p: Vector3) -> void:
 	_stage_art.name = STAGE_NODES[_stage_level]
 	add_child(_stage_art)
 	var old_count := get_child_count()
+	# Ranks 1–2 remain a rickety shelter and a joiner's stall; the cash hardware is already
+	# the new working model. The proper harbour building opens at rank 3.
+	if _market19:
+		var built:=_stage_level>=2
+		for piece in _sign18: piece.visible=not built
+		for row in [["Stall",2],["Marquee",2],["Linen",3],["BottleRack",4],["SpareBottles",5]]:
+			_market19.find_child(row[0],true,false).visible=_stage_level>=row[1]
+		if built:
+			_finish_harbour_rank19(p)
+			while get_child_count()>old_count:
+				(get_child(old_count) as Node3D).reparent(_stage_art,false)
+			return
 	var wood := _wood_surface("#88603f", "#b69877", 0.72 if _stage_level == 0 else 0.34, 1)
 	var wood_light := _wood_surface("#aa7c48", "#c5a783", 0.66 if _stage_level == 0 else 0.31, 1)
 	var wood_dark := _wood_surface("#5c4635", "#9d8567", 0.51, 0)
@@ -279,14 +322,15 @@ func _build_stall(p: Vector3) -> void:
 		if _stage_level >= 3:
 			_advanced_stage(p, metal)
 	# Original till and sample-cylinder footprints retained.
-	_box(p + Vector3(-0.31, 0.858, 0.17), Vector3(0.33, 0.085, 0.27), navy)
-	var panel := _box(p + Vector3(-0.31, 0.929, 0.10), Vector3(0.28, 0.105, 0.036), navy)
-	panel.rotation_degrees.x = -12.0
-	_box(p + Vector3(-0.31, 0.939, 0.122), Vector3(0.205, 0.047, 0.012), screen)
-	for r in 3:
-		for c in 4:
-			_box(p + Vector3(-0.381 + c * 0.043, 0.909, 0.173 + r * 0.035), Vector3(0.029, 0.014, 0.021), cream if c < 3 else screen)
-	_disk(p + Vector3(0.33, 0.83, 0.16), 0.115, 0.052, metal)
+	if not _market19:
+		_box(p + Vector3(-0.31, 0.858, 0.17), Vector3(0.33, 0.085, 0.27), navy)
+		var panel := _box(p + Vector3(-0.31, 0.929, 0.10), Vector3(0.28, 0.105, 0.036), navy)
+		panel.rotation_degrees.x = -12.0
+		_box(p + Vector3(-0.31, 0.939, 0.122), Vector3(0.205, 0.047, 0.012), screen)
+		for r in 3:
+			for c in 4:
+				_box(p + Vector3(-0.381 + c * 0.043, 0.909, 0.173 + r * 0.035), Vector3(0.029, 0.014, 0.021), cream if c < 3 else screen)
+		_disk(p + Vector3(0.33, 0.83, 0.16), 0.115, 0.052, metal)
 	if _stage_level > 0:
 		var name_center := p + Vector3(0, 2.147 if _stage_level <= 3 else 2.190, 0.277 if _stage_level <= 3 else 0.595)
 		for x: float in [-0.37, 0.37]:
@@ -305,6 +349,31 @@ func _build_stall(p: Vector3) -> void:
 	# Existing dressing helpers initially attach to self. Put only new geometry in the replaceable group.
 	while get_child_count() > old_count:
 		(get_child(old_count) as Node3D).reparent(_stage_art, false)
+
+# An enamel service plaque, fittings and pennants mount below the worktop and on the
+# outside eaves, not in the order-slip face, washer pads or service side.
+func _finish_harbour_rank19(p:Vector3)->void:
+	var name_at:=p+Vector3(0,.438,.482)
+	var edge:=gold if _stage_level==8 else (cream if _stage_level==9 else brass)
+	_fitted(name_at,Vector3(.76,.117,.020),edge,.008)
+	_fitted(name_at+Vector3(0,0,.0105),Vector3(.738,.099,.009),navy,.004)
+	var label:=_label(SIGN_NAMES[_stage_level],name_at+Vector3(0,.004,.020),34,.00104)
+	label.modulate=Color("#ffecc3")
+	var n:=_stage_level-1
+	for i in n:
+		_fitted(name_at+Vector3((i-(n-1)*.5)*.045,-.076,.007),Vector3(.032,.014,.013),edge,.003)
+	if _stage_level>=6:
+		# Two nautical signal pennants hang from the outer eaves as the waterworks grows.
+		for side in [-1,1]:
+			var attach:=p+Vector3(.698*side,1.869,-.296)
+			_stall_pole(attach,attach+Vector3(0,0,.265),.012,.012,brass)
+			var pennant:=_fitted(attach+Vector3(0,-.139,.139),Vector3(.012,.258,.174),
+				teal if _stage_level<=7 else edge,.005)
+			pennant.rotation.z=side*.035
+	if _stage_level>=7:
+		var plaque:=name_at+Vector3(0,-.176,-.002)
+		_capsule(plaque,.140,.038,.016,navy)
+		_label("ПОРТ • %02d"%(_stage_level+1),plaque+Vector3(0,0,.015),28,.00073)
 
 func _stall_pole(a: Vector3, b: Vector3, low: float, high: float, material: Material) -> void:
 	var mesh := CylinderMesh.new()

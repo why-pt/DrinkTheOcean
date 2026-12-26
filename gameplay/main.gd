@@ -38,6 +38,8 @@ var scientist_preview: = Label.new()
 var scientist_open: = false
 var scientist_order: = -1
 var scientist_draft_ml: = 0
+var washer_view := preload("res://gameplay/washer/washer_view.gd").new()
+var _wash_input_wait := 0.0
 const FirstWaterShift = preload("res://gameplay/first_water_shift.gd")
 var _first_shift: = FirstWaterShift.new()
 const TradeHud = preload("res://gameplay/trade_hud_v2.gd")
@@ -83,6 +85,7 @@ var postcard_hud: = PostcardHud.new()
 var postcard_markers: = PostcardMarkers.new()
 var _postcard_shutter_down: = false
 var _postcard_pulse_elapsed: = 0.0
+var freight_view:=preload("res://voyage/presenter.gd").new()
 var view_camera: Camera3D
 var main_sun: DirectionalLight3D
 var _day_lighting: = DayLighting.new()
@@ -133,9 +136,13 @@ func _ready() -> void :
 		fallback_meshes.append(_box(Vector3(11, 0.4, 7), Vector3(0, -0.2, 0), Color("#e0c591")))
 		fallback_meshes.append(_box(Vector3(1, 0.12, 1), Vector3(0, 0.06, -2), Color("#196276")))
 	add_child(trade_island)
+	freight_view.session=session
+	freight_view.main=self
+	trade_island.add_child(freight_view)
 	var ufo_view := preload("res://events/ufo/ufo_presenter.gd").new()
 	ufo_view.session = session
 	trade_island.add_child(ufo_view)
+	trade_island.add_child(washer_view)
 	island_audio.gull_position = trade_island.coast_gulls.sound_position
 	trade_island.add_child(postcard_markers)
 	trade_island.add_child(buyer_gift_fx)
@@ -654,7 +661,7 @@ func _refresh() -> void :
 	trade_island.update_scientist_prop(trade_active and session.trade_scientist_target_ml() > 0)
 	if trade_active:
 		var net_bps: = _ocean_basis_points(session.ocean_used_km3)
-		var held: int = session.tank_units + int(session.cargo[0]) + int(session.cargo[1])
+		var held: int = session.tank_units + int(session.cargo[0]) + int(session.cargo[1]) + int(session.freight.ledger.cargo_ml)
 		var confirmed: = OceanVolume.change_used(session.ocean_used_km3, session.ocean_used_ml, - held)
 		trade_island.update_tourism(session.tourism, int(session.market.ad))
 		trade_island.update_inhabitants(session.attractions, session.residents, session.resident_ship_level, session.resident_voyage_ms, session.spicy_stall_level)
@@ -692,6 +699,8 @@ func _refresh() -> void :
 		pocket_compass.set_crew_slot(local_slot)
 		pocket_compass.set_equipped(holding)
 		trade_vessel.set_crew_slot(local_slot)
+		trade_vessel.set_costume(session.costume_id(local_slot))
+		pocket_compass.set_costume(session.costume_id(local_slot))
 		trade_vessel.set_tool_contents(session.trade_tool_tier(local_slot), session.cargo[local_slot], session.trade_scoop_kit(local_slot), session.trade_carry_capacity(local_slot))
 	pump_label.text = "Насос" if session.pump_built else "Построить насос · %d" % Balance.PUMP_PRICE
 	if world_view and world_view.has_method("apply_pump_state"):
@@ -772,6 +781,7 @@ func _refresh_remote_crew_loadout() -> void :
 		session.ocean_used_km3, session.ocean_used_ml, session.served_count, tier0, kit0, tier1, kit1])
 	var slot: = session.slot(actor_id)
 	var remote: Node3D = deckhands[actor_id]
+	remote.set_costume(session.costume_id(slot))
 	remote.set_remote_tool(tier0 if slot == 0 else tier1, kit0 if slot == 0 else kit1, 
 		int(session.cargo[slot]), session.trade_carry_capacity(slot), session.trade_holding_compass(slot))
 	var at: Vector2 = session.positions[actor_id]
@@ -1022,7 +1032,8 @@ func _refresh_trade(id: int) -> void :
 				available.append("P · Поставить трубу · %d жет." % pipe_cost)
 	var goal: = "Подойдите к воде на любом доступном берегу"
 	var shore_guidance: = ""
-	if (Session.ShoreIntake.on_approach(pos) or shore.reason == Session.ShoreIntake.RESULT_DRY or shore.reason == Session.ShoreIntake.RESULT_ACCESS or shore.reason == Session.ShoreIntake.RESULT_AIR) and session.trade_can_fill(player):
+	if session.freight.aboard(id):goal = ""
+	if not session.freight.aboard(id) and (Session.ShoreIntake.on_approach(pos) or shore.reason == Session.ShoreIntake.RESULT_DRY or shore.reason == Session.ShoreIntake.RESULT_ACCESS or shore.reason == Session.ShoreIntake.RESULT_AIR) and session.trade_can_fill(player):
 		match StringName(shore.reason):
 			Session.ShoreIntake.RESULT_DRY:
 				shore_guidance = "Здесь сухо. Спуститесь до самой воды"
@@ -1151,6 +1162,14 @@ func _tick_compass(pos: Vector2, delta: float) -> void :
 	_compass_scan_delay -= delta
 	if _compass_scan_delay > 0: return
 	_compass_scan_delay = 0.2
+	if session.freight.aboard(multiplayer.get_unique_id()):
+		var boat=session.freight
+		var waypoint:Vector2=boat.Routes.navigation_goal(boat.ledger,boat.boat)
+		var title:String="Обход парома"
+		if waypoint.is_equal_approx(boat.Routes.HOME):title="Грузовой причал"
+		elif int(boat.ledger.phase)==boat.Routes.LOADED and waypoint.is_equal_approx(boat.Routes.port(boat.ledger).dock):title=boat.Routes.port(boat.ledger).name
+		pocket_compass.set_target(waypoint,title,pos.distance_to(waypoint))
+		return
 	var target: = _compass_targets.resolve(session, session.slot(multiplayer.get_unique_id()), pos)
 	if target.is_empty():
 		pocket_compass.clear_target()
@@ -1172,6 +1191,9 @@ func _physics_process(delta: float) -> void :
 		var pos: Vector2 = session.positions[multiplayer.get_unique_id()]
 		view_camera.position = view_camera.position.lerp(Vector3(pos.x, 1.65 + session.actor_foot_y(multiplayer.get_unique_id()), pos.y), 1.0 - exp(-24.0 * delta))
 		view_camera.rotation = Vector3(pitch, yaw, 0.0)
+		var allow_wash := not _trade_modal_open() and not lobby.visible and get_window().has_focus() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		_tick_register_washer(pos,delta,allow_wash,Input.is_physical_key_pressed(KEY_Q))
+		trade_island.coast_gulls.washer_flight = session.washer.fly_left
 		trade_island.coast_gulls.follow_world_clock(session.visual_day_ms())
 		island_audio.tick(session, multiplayer.get_unique_id(), pos, delta, not _trade_modal_open())
 		_tick_compass(pos, delta)
@@ -1180,10 +1202,38 @@ func _physics_process(delta: float) -> void :
 	_refresh_trade_modal_display()
 	_refresh_trade_session_strip()
 
+func _tick_register_washer(pos: Vector2, delta: float, allow_wash: bool, q_held: bool) -> void:
+	washer_view.visible = session.washer_available()
+	if washer_view.visible:
+		washer_view.update_world(session,view_camera,pos,allow_wash)
+		var aimed := session.washer_facing(pos,session.actor_foot_y(multiplayer.get_unique_id()),-view_camera.global_basis.z)
+		if (allow_wash and aimed and Session.Washer.at_station(pos) and session.washer_operator_ready(multiplayer.get_unique_id())
+			and session.washer.layers>0 and session.tank_units-session.trade_quote_ml()>=Session.Washer.DOSE_ML
+			and q_held):
+			_wash_input_wait -= delta
+			if _wash_input_wait <= 0.0:
+				_wash_input_wait = .11
+				session.washer_trigger_local(-view_camera.global_basis.z)
+		else: _wash_input_wait=0.0
+	else:
+		_wash_input_wait=0.0
+
 func _update_remote_crew_pose(delta: float) -> void :
 	for id in deckhands:
 		if session.positions.has(id):
 			var remote: Vector2 = session.positions[id]
+			if session.freight.aboard(id):
+				# Deck motion is not a step; use the same rendered hull transform.
+				# The avatar's local gait sees zero displacement and settles naturally.
+				var local_seat:=Vector3(.29,.36,.10) if id==session.freight.helm else Vector3(-.30,.36,-.29)
+				var target:Vector3=freight_view.boat.to_global(local_seat)
+				deckhands[id].global_position=target
+				deckhands[id].rotation.y=freight_view.boat.global_rotation.y
+				# Visual-only wheel contact; seat and boat movement remain host-authoritative.
+				deckhands[id].set_helm_targets(freight_view.helm_grip_targets() if id==session.freight.helm else PackedVector3Array())
+				deckhands[id].follow(target,delta,false)
+				continue
+			deckhands[id].set_helm_targets(PackedVector3Array())
 			deckhands[id].follow(Vector3(remote.x, session.actor_foot_y(id), remote.y), delta, 
 				session.actor_airborne(id), Session.OpenMap.foot_y)
 
@@ -1397,6 +1447,22 @@ func _unhandled_key_input(event: InputEvent) -> void :
 			get_viewport().set_input_as_handled()
 			return
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			return
+		if not _trade_modal_open() and event.physical_keycode in [KEY_B,KEY_Y,KEY_Z,KEY_X,KEY_BACKSPACE]:
+			var id:=multiplayer.get_unique_id()
+			var c=session.freight
+			if c.aboard(id) or c._board_reach(id):
+				var cmd:StringName=&"trade"
+				match event.physical_keycode:
+					KEY_Y:cmd=&"land" if c.aboard(id) else &"board"
+					KEY_BACKSPACE:cmd=&"unload"
+					KEY_Z:cmd=&"bell"
+					KEY_X:cmd=&"lamp"
+				c.local(cmd)
+				get_viewport().set_input_as_handled()
+				return
+		if session.freight.aboard(multiplayer.get_unique_id()) and event.physical_keycode in [KEY_E,KEY_F,KEY_T,KEY_R,KEY_H,KEY_G,KEY_J,KEY_K,KEY_V,KEY_P,KEY_L]:
+			get_viewport().set_input_as_handled()
 			return
 		if _dispatch_hand_key(event, Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
 			get_viewport().set_input_as_handled()

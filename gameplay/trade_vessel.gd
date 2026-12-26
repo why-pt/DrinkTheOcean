@@ -1,8 +1,20 @@
 extends Node3D
 ## Camera-local presentation. Capacity and contents remain owned by Session.
+const HeldArt=preload("res://gameplay/held_art_r7.gd")
 const Finish = preload("res://gameplay/held_prop_finish.gd")
 const TradeRules = preload("res://economy/trade_rules.gd")
 const Hands = preload("res://gameplay/crew_hands.gd")
+const TankDressing=preload("res://gameplay/tank_dressing.gd")
+const FillTrough=preload("res://gameplay/fill_trough.gd")
+var _carry_tank_site:=Vector3.ZERO
+var _carry_samples:Array[PackedVector3Array]=[]
+var _pour_bail:Node3D
+var _pour_cap:Node3D
+var _pour_ribbon:MeshInstance3D
+const POUR_BAIL_PIN:=Vector3(0.,.055,0.)
+const POUR_CAP_PIN:=Vector3(.108,.105,0.)
+const POUR_BUCKET_LIP:=Vector3(0.,.090,-.104)
+const POUR_CAN_LIP:=Vector3(.096,.073,0.)
 var _hands := Hands.new()
 var _crew_seat := 0
 const REST_POS := Vector3(.237,-.140,-.518)
@@ -31,14 +43,107 @@ var _station_use := false
 var _station_blend := 0.
 var _running := 0.
 
+# Local uses hero meshes; the remote baker asks for the authored LOD1.
+const HELD_WATER_SHADER:=preload("res://gameplay/held_art_water_r7.gdshader")
+static var _r7_water_mat:ShaderMaterial
+var art_lod1:=false
+var _art_sets:Dictionary={}
+var _art_boot_water:Node3D
+func art_socket(id:String, default_value:=Vector3.ZERO)->Vector3:
+	var parts:Dictionary=_art_sets.get(_contents_tier if _contents_kit==0 else 10+_contents_kit,{})
+	if id=="outlet" and _contents_kit==2:id="port"
+	return HeldArt.point(parts,id,self,default_value)
+
+func _r7(model:Node3D,tier:int,kit:=0)->bool:
+	var tag:String=HeldArt.TIERS[tier] if kit==0 else HeldArt.KITS[kit]
+	var parts:=HeldArt.attach(model,tag,art_lod1)
+	if parts.is_empty():return false
+	# R7 authored all geometry/markers in hand-root space (their old parent offsets are baked).
+	model.position=Vector3.ZERO
+	_art_sets[tier if kit==0 else 10+kit]=parts
+	if tag=="coconut":
+		# This unspouted shell pours over its forward rim (no authored Pour.Lip).
+		var rim:=Marker3D.new();rim.name="OpenRimOutlet";model.add_child(rim)
+		rim.position=Vector3(0,.063,-.070);parts["outlet"]=rim
+	if tag in ["coconut","bucket","dipper","boot"]:
+		var surface:=_water_surface(model)
+		surface.name="LiveWater"
+		if not _r7_water_mat:
+			_r7_water_mat=ShaderMaterial.new();_r7_water_mat.shader=HELD_WATER_SHADER
+		(surface.get_child(0) as MeshInstance3D).material_override=_r7_water_mat
+		var hi:=HeldArt.point(parts,"waterhi",model,Vector3.ZERO)
+		var lo:=HeldArt.point(parts,"waterlo",model,hi+Vector3.DOWN*float({"coconut":.041,"bucket":.124,"dipper":.067,"boot":.089}[tag]))
+		surface.set_meta("bounds",[lo,hi])
+		# Distinct measured inner bowl/shaft cross-sections, not the exterior AABB.
+		var sizes:Dictionary={"coconut":Vector4(.023,.021,.057,.051),"bucket":Vector4(.075,.075,.097,.097),"dipper":Vector4(.038,.031,.078,.062),"boot":Vector4(.022,.016,.051,.035)}
+		surface.set_meta("radii",sizes[tag])
+		match tag:
+			"coconut":coconut_water=surface
+			"bucket":bucket_water=surface
+			"dipper":_kit_surface=surface
+			"boot":_art_boot_water=surface
+	if tag in ["bucket","canister"]:
+		var pivot:Node3D=parts.bail if tag=="bucket" else parts.cap
+		HeldArt.promote(pivot,model)
+		if tag=="bucket":_pour_bail=pivot
+		else:_pour_cap=pivot
+	if parts.has("zero"):
+		var a:=HeldArt.point(parts,"zero",model,Vector3.ZERO)
+		var b:=HeldArt.point(parts,"full",model,Vector3.UP)
+		var mount:=Node3D.new();mount.name="LiveGauge"
+		model.add_child(mount);mount.position=a
+		# The dipper's sight glass slopes with the conical metal wall.
+		mount.quaternion=Quaternion(Vector3.UP,(b-a).normalized())
+		var h:=a.distance_to(b)
+		var bar:=_box_part(mount,Vector3(0,h*.5,.0006),Vector3(.007,h,.002),_material(Color("#65d6c6"),.24))
+		bar.name="LiquidColumn";bar.set_meta("span",h)
+		if kit>0:_kit_gauges[kit]={"bar":bar,"floor":0.,"range":h}
+		elif tier==2:jerrycan_fill=bar
+		elif tier==3:field_tank_fill=bar
+		else:_advanced_fills[tier]=bar
+		if tag=="bladder":
+			var v:=HeldArt.point(parts,"volume",model,Vector3.ZERO)
+			var m:=Node3D.new();model.add_child(m);m.position=v
+			_bladder_fill=_box_part(m,Vector3(0,.078,0),Vector3(.145,.156,.069),_material(Color("#59aba5"),.24))
+			_bladder_fill.set_meta("span",.156)
+	return true
+
+func _wet(n:Node3D,ratio:float)->void:
+	var bounds:Array=n.get_meta("bounds")
+	var r:Vector4=n.get_meta("radii")
+	n.visible=ratio>.0001
+	n.position=(bounds[0] as Vector3).lerp(bounds[1],ratio)
+	n.scale=Vector3(lerpf(r.x,r.z,ratio),1.,lerpf(r.y,r.w,ratio))
+
 func set_station_use(on: bool) -> void:
 	_station_use=on
 
+func _body_pitch() -> float:
+	var camera := get_parent() as Camera3D
+	return asin(clampf(-camera.global_basis.z.y,-1.,1.)) if camera else 0.
+
+func _one_hand() -> bool:
+	return get_parent() is Camera3D and Hands.carry_one_handed(_contents_tier,_contents_kit)
+
+func _relaxed_basis() -> Basis:
+	# A bucket's overhead grip follows its bail and the hand points down,
+	# while the vessel bottom stays physically below the handle. The body
+	# follows player yaw; looking down does not raise an entire arm.
+	return Basis(Vector3.RIGHT,-_body_pitch())*Basis(Vector3.UP,deg_to_rad(-55. if _contents_tier==1 else -45.))
+
+func _carry_grip_slot() -> Vector3:
+	return Basis(Vector3.RIGHT,-_body_pitch())*Vector3(.35,-.67,-.34)
+
 func hand_rest_position() -> Vector3:
+	if _one_hand():
+		var b:=_relaxed_basis()
+		var origin:=_carry_grip_slot()-b*(Hands.BAIL_CENTER if _contents_tier==1 else Vector3(-.029,.092,0.))
+		return _carry_clear_tank(origin,b)
 	var h:float=KIT_RISE[_contents_kit] if _contents_kit>0 else CARRY_RISE[_contents_tier]
 	return REST_POS+Vector3(0.,h,0.)
 
 func _rest_angles() -> Vector3:
+	if _one_hand():return _relaxed_basis().get_euler()*180./PI
 	var adjusted:Vector3=KIT_ANGLES[_contents_kit] if _contents_kit>0 else CARRY_ANGLES[_contents_tier]
 	return REST_ROTATION+adjusted
 var _camera_anchor := Vector2.ZERO
@@ -77,6 +182,8 @@ var _action_duration := 0.0
 
 
 func _ready() -> void:
+	_carry_tank_site=TankDressing.site()
+	_init_carry_clearance()
 	position = REST_POS
 	rotation_degrees = REST_ROTATION
 	_hands.name = "CrewHands"
@@ -89,12 +196,81 @@ func _ready() -> void:
 	_make_coconut()
 	_make_bucket()
 	_make_jerrycan()
+	var ribbon:=CylinderMesh.new()
+	ribbon.radial_segments=7
+	ribbon.rings=0
+	ribbon.height=1.
+	ribbon.top_radius=.9
+	ribbon.bottom_radius=.68
+	_pour_ribbon=_render(self,ribbon,_material(Color(.31,.77,.84,.83),.2))
+	_pour_ribbon.name="SuccessfulPourStream"
+	_pour_ribbon.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_pour_ribbon.hide()
 	_make_field_tank()
 	set_tool_contents(0, 0)
+
+# Clearance is only local presentation around the actual tank mesh; the
+# server interaction range, vessel sizes, liquid and collision footprints are
+# untouched. Sample both real hull rims/base and gripping areas. Resolve
+# against the dressed cylinder/rivets and tapered cap at each sample height.
+func _init_carry_clearance() -> void:
+	var cup:=PackedVector3Array();var can:=PackedVector3Array()
+	for ring in [Vector2(-.085,.125),Vector2(-.063,.085),Vector2(.010,.102),Vector2(.093,.112)]:
+		for i in 12:
+			var a:=TAU*float(i)/12.
+			cup.append(Vector3(ring.y*cos(a),ring.x,ring.y*sin(a)))
+	for x in [-.052,.052]:
+		for y in [-.04,.04]:
+			for z in [-.06,.06]:cup.append(Hands.BAIL_CENTER+Vector3(x,y,z))
+	for x in [-.118,.118]:
+		for y in [-.172,-.04,.071]:
+			for z in [-.074,.074]:can.append(Vector3(x,y,z))
+	for x in [-.052,.052]:
+		for y in [-.038,.052]:
+			for z in [-.052,.052]:can.append(Vector3(-.029,.092,0)+Vector3(x,y,z))
+	_carry_samples=[cup,can]
+
+func _tank_radius(y:float) -> float:
+	# Largest real ring/bolts are below y=1.23; dressing glass adds a
+	# small frontal margin. Above that the lid tapers to its fill cap.
+	var r:=lerpf(.572,.387,smoothstep(1.225,1.30,y))
+	r=lerpf(r,.166,smoothstep(1.30,1.405,y))
+	return r*(1.-smoothstep(1.40,1.46,y))*smoothstep(-.05,.05,y)
+
+func _carry_clear_tank(wanted:Vector3,orient:Basis)->Vector3:
+	var camera:=get_parent() as Camera3D
+	if not camera or _carry_samples.size()!=2 or not _one_hand():return wanted
+	var tank:=Vector2(_carry_tank_site.x,_carry_tank_site.z)
+	var eye:=Vector2(camera.global_position.x,camera.global_position.z)
+	if eye.distance_squared_to(tank)>2.89:return wanted
+	var centre:=camera.to_global(wanted)
+	var away:=(Vector2(centre.x,centre.z)-tank).normalized()
+	if away.length_squared()<.5:away=(eye-tank).normalized()
+	if away.length_squared()<.5:return wanted
+	var push:=0.
+	for local in _carry_samples[_contents_tier-1]:
+		var world:=camera.to_global(wanted+orient*local)
+		var r:=_tank_radius(world.y-_carry_tank_site.y)
+		if r<=.001:continue
+		var q:=Vector2(world.x,world.z)-tank
+		var required:=r+.018
+		var d2:=q.length_squared()
+		if d2<required*required:
+			var projection:=q.dot(away)
+			push=maxf(push,sqrt(maxf(0.,projection*projection+required*required-d2))-projection)
+	# Return along the horizontal physical normal, not through the player's
+	# eye or toward the old hero pose. The exact radial correction is zero
+	# continuously at the clearance boundary.
+	return wanted+camera.global_basis.inverse()*Vector3(away.x,0.,away.y)*push
 
 # Translate the entire grip, not the camera or fingers. Only actual planar
 # camera travel gives cadence: looking around or jumping in place cannot pump it.
 func _process(delta: float) -> void:
+	# These three purely visual parts have an exact identity/rest state,
+	# including when the slot changes during an action.
+	if is_instance_valid(_pour_ribbon):_pour_ribbon.hide()
+	if is_instance_valid(_pour_cap):_pour_cap.rotation.z=0.
+	if is_instance_valid(_pour_bail):_pour_bail.rotation.x=0.
 	var camera := get_parent() as Camera3D
 	if not camera or not is_visible_in_tree() or delta <= 0.0:
 		_have_anchor=false
@@ -106,6 +282,7 @@ func _process(delta: float) -> void:
 			_action_kind = 0
 		position=hand_rest_position()
 		rotation_degrees=_rest_angles()
+		_hands.set_carry_pose(_contents_tier,_contents_kit,0.,0.,_body_pitch())
 		return
 	var current:=Vector2(camera.global_position.x,camera.global_position.z)
 	if not _have_anchor:
@@ -131,6 +308,13 @@ func _process(delta: float) -> void:
 	# work area, never arbitrarily separated from the player's gripping hand.
 	position+=_station_blend*Vector3(.026,-.175,.032)
 	rotation_degrees+=_station_blend*Vector3(-14,4,12)
+	if _one_hand() and not active:
+		# Relaxed one-arm swing; much less theatrical than holding an object
+		# aloft with both arms. Damp the liquid-specific side swing.
+		position+=weight*Vector3(.001*swing,-.002*bounce,(.017+.012*_running)*swing)
+		rotation_degrees+=weight*Vector3(1.7*swing,0.,-.5*bounce)
+	if _one_hand():position=_carry_clear_tank(position,basis)
+	_hands.set_carry_pose(_contents_tier,_contents_kit,0.,0.,_body_pitch())
 	if active:
 		_action_time = minf(_action_duration,_action_time+minf(delta,0.12))
 		_present_action(_action_time/_action_duration)
@@ -142,6 +326,9 @@ func _process(delta: float) -> void:
 func _present_action(t: float) -> void:
 	# Dress the already-confirmed transfer, never delay the game's stock update.
 	# A single continuous vessel transform keeps both pads on their contact areas.
+	if _one_hand():
+		_present_one_hand_action(t)
+		return
 	var profile:Vector4=KIT_ACTIONS[_contents_kit] if _contents_kit>0 else ACTIONS[_contents_tier]
 	if _action_kind>0:
 		# Ease down, through the water, then draw the weight back up: a
@@ -160,8 +347,150 @@ func _present_action(t: float) -> void:
 		_display_ratio=lerpf(_action_from_ratio,_contents_ratio,smoothstep(.24,.57,t))
 	_paint_contents(_display_ratio)
 
+# Deliberate working reach. The supported bucket never starts in the old
+# showroom pose: right grip stays on the actual bail during the lift, left
+# support enters below the base, then both return to relaxed carry.
+func _present_one_hand_action(t:float) -> void:
+	if _action_kind<0:
+		_present_aimed_pour(t)
+		return
+	var pitch:=_body_pitch()
+	var reach:=smoothstep(.0,.30,t)*(1.-smoothstep(.62,1.,t))
+	# Scooping a light container needs only its handle. Use the support
+	# palm for pouring; the left arm approaches from below the vessel.
+	var tip:=smoothstep(.23,.46,t)*(1.-smoothstep(.60,.83,t))
+	var idle_basis:=_relaxed_basis()
+	var level:=Basis(Vector3.RIGHT,-pitch)
+	var work_basis:=level*Basis.from_euler(Vector3(deg_to_rad(-30.),deg_to_rad(-24.),deg_to_rad(13. if _contents_tier==1 else -12.)))
+	var target_basis:=idle_basis.slerp(work_basis,tip)
+	var at:Vector3=Hands.BAIL_CENTER if _contents_tier==1 else Vector3(-.029,.092,0.)
+	var grip:=position+basis*at
+	# Unchanged one-handed reach down/forward at the shore.
+	var reach_at:=Vector3(.33,-.60,-.50)
+	grip=grip.lerp(level*reach_at,reach)
+	basis=target_basis
+	position=_carry_clear_tank(grip-basis*at,basis)
+	_hands.set_carry_pose(_contents_tier,_contents_kit,0.,tip,pitch)
+	_display_ratio=lerpf(_action_from_ratio,_contents_ratio,smoothstep(.30,.64,t))
+	_paint_contents(_display_ratio)
+
+func _present_aimed_pour(t:float) -> void:
+	var cam:=get_parent() as Camera3D
+	if not cam:return
+	var cam_inv:=cam.global_basis.transposed()
+	var tank_mouth:=FillTrough.mouth(_carry_tank_site)
+	var toward:=tank_mouth-cam.global_position
+	toward.y=0.
+	var dist:=toward.length()
+	var forward:=-cam.global_basis.z
+	forward.y=0.
+	forward=forward.normalized()
+	toward=toward.normalized() if dist>.01 else forward
+	var right:=toward.cross(Vector3.UP).normalized()
+	var approach:=cam.global_position-_carry_tank_site
+	approach.y=0.
+	var real_target:=smoothstep(.50,.83,forward.dot(toward))*(1.-smoothstep(.67,.84,dist))
+	real_target*=smoothstep(.78,.93,approach.normalized().dot(FillTrough.AXIS))
+	# At the remote limit of the interaction radius never stretch a metre
+	# of arm to hit the receiver. Keep a normal reach, facing its direction.
+	var near_mouth:=cam.global_position+forward*.49+Vector3.DOWN*.36
+	var mouth:=near_mouth.lerp(tank_mouth,real_target)
+	var bucket_mode:=_contents_tier==1
+	var outlet:=POUR_BUCKET_LIP if bucket_mode else POUR_CAN_LIP
+	var up:=Vector3.UP
+	# Tip out of the side, not away from the viewer along the screen's
+	# depth axis. Both handles stay between the shoulders; the support
+	# hand is not pulled up behind the upper-right objective panel.
+	var tip_dir:Vector3=(toward*.66+right*.75).normalized()
+	var angle:=deg_to_rad(96. if bucket_mode else 98.)
+	var vessel_up:=up*cos(angle)+tip_dir*sin(angle)
+	var finish:Basis
+	if bucket_mode:
+		var vz:Vector3=-tip_dir*cos(angle)+up*sin(angle)
+		finish=Basis(vessel_up.cross(vz),vessel_up,vz)
+	else:
+		# A rectangular can pours from a corner, not its entire end face.
+		# Roll it around its long axis so the supporting palm travels to
+		# the lower near side instead of above the player's forehead.
+		var edge_x:Vector3=tip_dir*cos(angle)-up*sin(angle)
+		var across:Vector3=tip_dir.cross(up)
+		var vx:Vector3=(edge_x*.47+across*.88).normalized()
+		finish=Basis(vx,vessel_up,vx.cross(vessel_up))
+	# Lift before moving across the tank shoulder; tip around the lip only
+	# once it clears the real receiver. Reverse this path when withdrawing.
+	var turn:=smoothstep(.20,.43,t)*(1.-smoothstep(.61,.84,t))
+	var enter:=smoothstep(0.,.45,t)*(1.-smoothstep(.56,1.,t))
+	var support:=smoothstep(.05,.29,t)*(1.-smoothstep(.71,.96,t))
+	var idle:=_relaxed_basis()
+	var rest_origin:=position
+	# Stage vertically OVER THE CARRY POSITION: moving inwards from the
+	# hip before lifting made the previous side-clearance solver flip
+	# normals in the middle of the return.
+	var staged:=cam.to_global(rest_origin)-toward*.070
+	staged.y=maxf(mouth.y+.23,cam.global_position.y-.13)
+	var end_lip:=mouth-toward*.015+up*(.083 if bucket_mode else .124)
+	var aim:=cam.to_local(end_lip)
+	var active_basis:=idle.slerp(cam_inv*finish,turn)
+	var origin_finish:=aim-(cam_inv*finish)*outlet
+	var arc:=cam.to_local(staged)
+	var origin:=rest_origin.lerp(arc,enter).lerp(arc.lerp(origin_finish,enter),enter)
+	basis=active_basis
+	# One continuous arc, retraced on return. Near the socket there is no
+	# sensible radial normal; clearance comes from the high control point.
+	position=_pour_clear_trough(origin,basis)
+	# The bail rolls on real rivets. Its sleeve and enclosing fingers share
+	# exactly one hinge; a rigid handle tipped with the body turned wrists over.
+	var bail_angle:=deg_to_rad(-52.)*turn if bucket_mode else 0.
+	_pour_bail.rotation.x=bail_angle
+	_pour_cap.rotation.z=-deg_to_rad(116.)*support if not bucket_mode else 0.
+	_hands.set_carry_pose(_contents_tier,_contents_kit,support,turn,_body_pitch(),bail_angle)
+	var flowing:=smoothstep(.41,.47,t)*(1.-smoothstep(.57,.63,t))*real_target
+	if flowing>.04:
+		var end:=to_local(tank_mouth)
+		# Do not draw a fake diagonal stream when the player was moving away.
+		var source:=to_global(outlet)
+		var flat:=Vector2(source.x-tank_mouth.x,source.z-tank_mouth.z)
+		var fall:=source.y-tank_mouth.y
+		if FillTrough.opening(source-_carry_tank_site,.015) and fall>.018 and fall<.16:
+			# Short, gravity-aligned stream ending inside the mouth. The
+			# cylinder lives under the vessel but uses frame-local endpoints.
+			var bed_y:=_carry_tank_site.y+FillTrough.floor_height(source-_carry_tank_site)+.002
+			end=to_local(Vector3(source.x,bed_y,source.z))
+			var axis:Vector3=outlet-end
+			var axis_y:=axis.normalized()
+			var axis_x:=axis_y.cross(Vector3.FORWARD)
+			if axis_x.length_squared()<.01:axis_x=axis_y.cross(Vector3.RIGHT)
+			axis_x=axis_x.normalized()
+			var thickness:float=(.009 if bucket_mode else .007)*flowing
+			_pour_ribbon.transform=Transform3D(Basis(axis_x*thickness,axis,axis_x.cross(axis_y)*thickness),(outlet+end)*.5)
+			_pour_ribbon.show()
+	_display_ratio=lerpf(_action_from_ratio,_contents_ratio,smoothstep(.35,.63,t))
+	_paint_contents(_display_ratio)
+
+# Retreat the presentation only if the sampled prop would hit a solid
+# part during entry/exit. Never push the player or stretch towards a far E.
+func _pour_clear_trough(wanted:Vector3,orient:Basis)->Vector3:
+	var camera:=get_parent() as Camera3D
+	var away:=camera.global_position-_carry_tank_site
+	away.y=0.
+	away=away.normalized()
+	if away.length_squared()<.5:return wanted
+	var direction:=camera.global_basis.inverse()*away
+	var shift:=0.
+	for point in _carry_samples[_contents_tier-1]:
+		var world:=camera.to_global(wanted+orient*point)-_carry_tank_site
+		if FillTrough.outside_shell(world):continue
+		var required:=FillTrough.shell_radius(world.y)+.018
+		var flat:=Vector2(world.x,world.z)
+		var d:=flat.dot(Vector2(away.x,away.z))
+		shift=maxf(shift,sqrt(maxf(0.,d*d+required*required-flat.length_squared()))-d)
+	return wanted+direction*shift
+
 func hand_action_busy() -> bool:
 	return is_visible_in_tree() and _action_kind != 0
+
+func set_costume(id:int)->void:
+	if is_instance_valid(_hands) and _hands.is_node_ready(): _hands.set_costume(id)
 
 func set_crew_slot(seat: int) -> void:
 	_crew_seat = clampi(seat, 0, 1)
@@ -169,6 +498,7 @@ func set_crew_slot(seat: int) -> void:
 		_hands.set_crew_slot(_crew_seat)
 
 func _make_coconut() -> void:
+	if _r7(coconut,0):return
 	var husk := Finish.texture(_material(Color.WHITE, 0.90),Finish.COIR)
 	var flesh := _material(Color("#ffe8bc"), 0.84)
 	var bark := _material(Color("#573223"), 0.87)
@@ -198,6 +528,7 @@ func _make_coconut() -> void:
 	coconut.scale.z = 0.91
 
 func _make_bucket() -> void:
+	if _r7(bucket,1):return
 	var zinc := Finish.texture(_material(Color.WHITE, 0.40, 0.37),Finish.ZINC)
 	var edge := _material(Color("#ccdbd6"), 0.30, 0.34)
 	var inside := _material(Color("#667c7d"), 0.56, 0.25)
@@ -217,8 +548,13 @@ func _make_bucket() -> void:
 			point.y = Hands.BAIL_CENTER.y
 			point.z = Hands.BAIL_CENTER.z
 		points.append(point)
-	_tube(bucket, points, 0.0026, wire, 9)
-	Finish.turned_grip(bucket,Hands.BAIL_CENTER,Vector3.RIGHT,.040,.0067,grip,edge)
+	_pour_bail=Node3D.new()
+	_pour_bail.name="PourBailHinge"
+	_pour_bail.position=POUR_BAIL_PIN
+	bucket.add_child(_pour_bail)
+	for idx in points.size():points[idx]-=POUR_BAIL_PIN
+	_tube(_pour_bail, points, 0.0026, wire, 9)
+	Finish.turned_grip(_pour_bail,Hands.BAIL_CENTER-POUR_BAIL_PIN,Vector3.RIGHT,.040,.0067,grip,edge)
 	# Seam, die-pressed ribs and the maker's screenprint sit on the sloping skin.
 	for yy:float in [-.037,.046]:
 		var radius:=lerpf(.080,.106,(yy+.054)/.133)
@@ -267,7 +603,7 @@ func set_tool_contents(tier: int, units: int, kit: int = 0, capacity_ml: int = 0
 	if _contents_key==key and units!=_contents_units and is_visible_in_tree():
 		_action_kind = 1 if units>_contents_units else -1
 		_action_time = 0.0
-		_action_duration = 0.74 if _action_kind>0 else 0.86
+		_action_duration = 0.74 if _action_kind>0 else (FillTrough.POUR_DURATION if current in [1,2] and selected==0 else .86)
 		_action_from_ratio = _display_ratio
 	elif _contents_key!=key:
 		_action_kind = 0
@@ -301,6 +637,9 @@ func _paint_contents(ratio: float) -> void:
 	bucket_water.position.y = lerpf(-0.045,0.079,ratio)
 	var rim_radius := lerpf(0.076,0.098,ratio)
 	bucket_water.scale = Vector3(rim_radius,1.0,rim_radius)
+	if coconut_water.has_meta("bounds"):_wet(coconut_water,ratio)
+	if bucket_water.has_meta("bounds"):_wet(bucket_water,ratio)
+	if _active_advanced==4 and is_instance_valid(_art_boot_water):_wet(_art_boot_water,ratio)
 	if _contents_tier==2:
 		_show_fill(jerrycan_fill,ratio,-0.085,0.127)
 	elif _contents_tier==3:
@@ -326,6 +665,7 @@ func _set_kit(kit: int, ratio: float) -> void:
 		_kit_surface.position.y = lerpf(-0.049,0.036,ratio)
 		var radius := lerpf(0.048,0.084,ratio)
 		_kit_surface.scale = Vector3(radius,1.0,radius)
+		if _kit_surface.has_meta("bounds"):_wet(_kit_surface,ratio)
 	elif kit == 3:
 		_show_fill(_bladder_fill, ratio, -0.084, 0.157)
 
@@ -335,6 +675,7 @@ func _make_kit(kit: int) -> void:
 	model.position = Vector3(0,-0.029,-0.015)
 	add_child(model)
 	_kit_models[kit] = model
+	if _r7(model,0,kit):return
 	var dark := _material(Color("#324954"),0.74)
 	var steel := _material(Color("#a5bfbe"),0.36,0.45)
 	var tint := _material(Color("#526e75"),0.53,0.32)
@@ -465,6 +806,7 @@ func _make_advanced_tool(tier: int) -> void:
 	model.position = Vector3(0, -0.025, 0)
 	add_child(model)
 	_advanced_tools[tier] = model
+	if _r7(model,tier):return
 	var dark := _material(Color("#29404a"), 0.74)
 	var steel := _material(Color("#abbbb6"), 0.41, 0.35)
 	var amber := _material(Color("#e49b53"), 0.66)
@@ -648,11 +990,14 @@ func _wheel(model: Node3D, at: Vector3, radius: float, rubber: Material, rim: Ma
 
 
 func _show_fill(bar: MeshInstance3D, ratio: float, base: float, height: float) -> void:
+	if bar.has_meta("span"):
+		base=0.;height=float(bar.get_meta("span"))
 	bar.visible = ratio > 0.0
 	bar.scale.y = maxf(ratio, 0.001)
 	bar.position.y = base + height * ratio * 0.5
 
 func _make_jerrycan() -> void:
+	if _r7(jerrycan,2):return
 	var main := _material(Color("#368383"), 0.58)
 	var bright := _material(Color("#54ada6"), 0.52)
 	var dark := _material(Color("#235663"), 0.68)
@@ -666,16 +1011,28 @@ func _make_jerrycan() -> void:
 	_box_part(jerrycan, Vector3(-0.066, 0.111, 0), Vector3(0.020, 0.042, 0.045), main)
 	_box_part(jerrycan, Vector3(0.012, 0.111, 0), Vector3(0.019, 0.042, 0.045), main)
 	_chamfer_shell(jerrycan, Vector3(-0.028, 0.132, 0), Vector3(0.108, 0.024, 0.054), 0.006, bright)
-	_cyl_part(jerrycan, Vector3(0.076, 0.100, 0), 0.029, 0.024, dark)
-	_cyl_part(jerrycan, Vector3(0.076, 0.116, 0), 0.034, 0.022, cap)
+	# Same external neck and closure at rest; opening the cap now exposes
+	# a recessed throat rather than the top face of a solid cylinder.
+	var neck:=Node3D.new()
+	neck.position=Vector3(.076,.100,0)
+	jerrycan.add_child(neck)
+	_profile(neck,PackedVector2Array([Vector2(.0284,-.012),Vector2(.029,.012),
+		Vector2(.022,.013),Vector2(.021,.010),Vector2(.020,-.006)]),dark)
+	_cyl_part(neck,Vector3(0,-.007,0),.02,.002,_material(Color("#172e33"),.85))
+	_pour_cap=Node3D.new()
+	_pour_cap.name="PourCapHinge"
+	_pour_cap.position=POUR_CAP_PIN
+	jerrycan.add_child(_pour_cap)
+	_cyl_part(_pour_cap, Vector3(0.076, 0.116, 0)-POUR_CAP_PIN, 0.034, 0.022, cap)
 	for i in 7:
 		var theta := TAU * float(i) / 7.0
 		var point := Vector3(0.076 + 0.033*cos(theta), 0.117, 0.033*sin(theta))
-		_box_part(jerrycan, point, Vector3(0.005, 0.015, 0.005), amber)
+		_box_part(_pour_cap, point-POUR_CAP_PIN, Vector3(0.005, 0.015, 0.005), amber)
 	Finish.badge(jerrycan,Vector3(-.019,-.020,.071),.083,.027)
 	jerrycan_fill = _make_gauge(jerrycan, 0.078, -0.085, 0.068, 0.127, 0.016)
 
 func _make_field_tank() -> void:
+	if _r7(field_tank,3):return
 	var orange := _material(Color("#c37c44"), 0.62)
 	var amber := _material(Color("#e1a85d"), 0.55)
 	var dark := _material(Color("#304852"), 0.79)

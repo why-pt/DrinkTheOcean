@@ -5,6 +5,7 @@ const Tourism = preload("res://economy/island_tourism.gd")
 const Infrastructure = preload("res://economy/isle_infrastructure.gd")
 const Attractions = preload("res://economy/isle_attractions.gd")
 const SpicyFood = preload("res://economy/isle_spicy_food.gd")
+const Wardrobe=preload("res://resort_wear/wardrobe.gd")
 const MAX_VISIBLE := 3
 const SLOT_BASE_MS := 4000
 const PHOTO_DURATION_MS := 60000
@@ -47,7 +48,7 @@ static func photo_completed(snapshot: Dictionary, participants: int) -> Dictiona
 
 # Active-host time only. Existing work is retained as-is: time before activation
 # or after expiry runs at baseline. Time while full never banks new arrivals.
-static func advance(snapshot: Dictionary, elapsed_ms: int, advertising_percent := RATE_NORMAL) -> Dictionary:
+static func advance(snapshot: Dictionary, elapsed_ms: int, advertising_percent := RATE_NORMAL, cleanliness_floor: int = RATE_NORMAL) -> Dictionary:
 	var next := snapshot.duplicate()
 	var elapsed := maxi(0, elapsed_ms)
 	var boosted_ms := mini(elapsed, int(next.photo_remaining_ms))
@@ -56,7 +57,7 @@ static func advance(snapshot: Dictionary, elapsed_ms: int, advertising_percent :
 	if int(next.visible) < MAX_VISIBLE:
 		# Even from an empty queue, at most three baseline slots can be filled.
 		# Bounding each contribution also avoids multiplying an untrusted int64 delta.
-		var rate := clampi(advertising_percent, RATE_NORMAL, Growth.MAX_AD_ARRIVAL_PERCENT + Tourism.MAX_BONUS_PERCENT + Infrastructure.MAX_ARRIVAL_BONUS_PERCENT + Attractions.MAX_ARRIVAL_BONUS_PERCENT + SpicyFood.MAX_ARRIVAL_BONUS_PERCENT)
+		var rate := clampi(advertising_percent,clampi(cleanliness_floor,96,RATE_NORMAL), Growth.MAX_AD_ARRIVAL_PERCENT + Tourism.MAX_BONUS_PERCENT + Infrastructure.MAX_ARRIVAL_BONUS_PERCENT + Attractions.MAX_ARRIVAL_BONUS_PERCENT + SpicyFood.MAX_ARRIVAL_BONUS_PERCENT + Wardrobe.MAX_BONUS_POINTS)
 		@warning_ignore("integer_division")
 		var gained := (mini(boosted_ms, MAX_STEP_WORK_MS) * int(next.photo_rate) + mini(base_ms, MAX_STEP_WORK_MS) * RATE_NORMAL) * rate / RATE_NORMAL
 		work += gained

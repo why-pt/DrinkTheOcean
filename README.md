@@ -1,10 +1,25 @@
 # Выпей океан
 
-**Актуальная версия: v0.2.0-preview.15.**
+## Актуальные загрузки
 
-[Скачать игру для Windows x64 (один EXE)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.15/DrinkTheOcean.exe) — скачайте и запустите, распаковка не нужна.
+**Последняя проверенная Windows-сборка: v0.2.0-preview.18.**
 
-[Игра с 3D-лаунчером (ZIP)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.15/EVREI2_Efim_v0.2.0-preview.15_Windows_With_3D_Launcher.zip) — распакуйте в отдельную папку, запустите `DrinkTheOceanLauncher.exe`. [Все файлы релиза](https://github.com/why-pt/DrinkTheOcean/releases/tag/v0.2.0-preview.15).
+- [Скачать игру для Windows x64 (один EXE)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.18/DrinkTheOcean.exe) — скачайте и запустите, распаковка не нужна.
+- [Игра с 3D-лаунчером (ZIP)](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.18/EVREI2_Efim_v0.2.0-preview.18_Windows_With_3D_Launcher.zip) — распакуйте в отдельную папку, запустите `DrinkTheOceanLauncher.exe`.
+- [Все файлы Preview.18](https://github.com/why-pt/DrinkTheOcean/releases/tag/v0.2.0-preview.18) — исходники, Graphify и контрольные суммы.
+
+**Тестовая v0.2.0-preview.19 — новые 3D-модели.**
+
+- [Скачать тестовый EXE](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.19/DrinkTheOcean.exe).
+- [Все файлы Preview.19](https://github.com/why-pt/DrinkTheOcean/releases/tag/v0.2.0-preview.19). Windows-EXE экспортирован в облаке, встроенный пакет прошёл Linux-проверку; нативная проверка Windows и производительности на RTX ещё впереди. Лаунчер .19 пока не обновлён. Для обычной игры рекомендуется .18.
+
+Обе версии используют протокол P32 и сохранения v24; предпочтительно запускать одинаковую версию на обоих ПК. Совместимость .18/.19 проверена в облачном локальном коопе, не через интернет. Перед тестированием .19 сделайте копии сохранений.
+
+**Для разработки:** скачивайте точные прикреплённые архивы [исходников .18](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.18/DrinkTheOcean_v0.2.0-preview.18_Source.zip) или [исходников .19](https://github.com/why-pt/DrinkTheOcean/releases/download/v0.2.0-preview.19/DrinkTheOcean_v0.2.0-preview.19_Source.zip). Ветка `main`, теги и автоматически созданные GitHub архивы Source code содержат более раннюю ревизию, а не точные исходники этих сборок. Исторические версии сохранены в [Releases](https://github.com/why-pt/DrinkTheOcean/releases).
+
+## Историческая документация ветки main (до Preview.15)
+
+Описания ниже относятся к более старым версиям проекта. Для текущих сборок пользуйтесь заметками соответствующего релиза.
 
 В .12 вода набирается у любой доступной мокрой кромки, а компас ведёт к подходящему берегу. Если вода отступила, сухое место не даёт воду. Оба игрока должны быть на одинаковой версии. Это предварительный выпуск, графика на физическом GPU и игра через Интернет окончательно не проверены. Для исходного 12K атласа требуется Git LFS.
 
